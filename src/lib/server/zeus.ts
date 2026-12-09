@@ -98,8 +98,10 @@ async function runTool(userId: string, timeZone: string, recordingId: string | n
       dueAt = d.dueAt;
     }
     const { data, error } = await db.from("items").insert({
-      // Not tied to the recording being discussed: an item the owner asked for should outlive a redo or a deletion of it.
-      user_id: userId, recording_id: null, type: input.type, text: input.text,
+      // Asked inside a conversation, the item belongs to that conversation and shows on its Summary. A redo keeps
+      // it (only untouched suggestions are replaced); it goes to Trash with the conversation and comes back with it.
+      // Asked on the Zeus tab, it belongs to no conversation and shows as "Added by hand".
+      user_id: userId, recording_id: recordingId, type: input.type, text: input.text,
       due_at: dueAt, due_local: input.due_local ?? null, state: "active", said: null,
     }).select("id").single();
     if (error) return { content: `Could not add it: ${error.message}`, isError: true, note: null };

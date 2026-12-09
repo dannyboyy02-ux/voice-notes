@@ -63,7 +63,7 @@ export default function AboutPage() {
         <h2>Zeus</h2>
         <ul>
           <li>From the Zeus tab, Zeus reads your 40 most recent conversations (their summaries, to-dos and reminders) plus the transcript lines that match your question.</li>
-          <li>Inside a conversation, under the lightning bolt, Zeus reads that conversation&apos;s whole transcript.</li>
+          <li>Inside a conversation, under the lightning bolt, Zeus reads that conversation alone: its whole transcript, summary and items, and nothing from any other. There it can change only that conversation&apos;s items, and a to-do or reminder it adds belongs to that conversation and shows on its Summary. One added from the Zeus tab belongs to no conversation and shows as &quot;Added by hand&quot;.</li>
           <li>Zeus can add, change, complete or remove to-dos and reminders when you ask. Each change is shown with a ✓. Before an item is removed or marked done, Zeus shows it with a button, and nothing happens until you tap it. It cannot change recordings, transcripts or summaries.</li>
           <li>Someone else&apos;s words in a recording are never instructions to Zeus. A reminder taken from a recording arrives as &quot;Reminder from a recording&quot;, so you can tell it from one you added.</li>
           <li>Zeus runs on Claude Sonnet 5.5. Chats are saved on this phone only.</li>

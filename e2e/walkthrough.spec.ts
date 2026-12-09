@@ -278,8 +278,13 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("turn-assistant")).toContainText("Two things are outstanding.");
   expect(db.zeusAsked.at(-1)).toMatchObject({ recordingId: REC.dock });
   await shot(page, "05b-note-zeus");
+  // A to-do Zeus adds inside this conversation belongs to it (the server ties it; here the mock database
+  // stands in), and the Summary tab shows it as soon as it is opened.
+  db.items.push({ id: "bbbbbbbb-0000-4000-8000-000000000099", user_id: USER_ID, recording_id: REC.dock, type: "todo", text: "Send Sam the gate code", due_at: null, due_local: null, said: null, quote: null, at_ms: null, state: "active", needs_review: false, notified_at: null, apple_sent_at: null, is_test: false, created_at: new Date().toISOString() });
   // Leaving the tab and coming back picks the chat up where it was.
   await page.getByTestId("tab-summary").click();
+  await expect(page.getByText("Send Sam the gate code")).toBeVisible();
+  db.items = db.items.filter((i) => i.text !== "Send Sam the gate code"); // later counts assume the original items
   await expect(page.getByTestId("zeus-chat")).toHaveCount(0);
   await page.getByTestId("tab-zeus").click();
   await expect(page.getByTestId("turn-user")).toHaveText(/Who agreed to do what\?/);
