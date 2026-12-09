@@ -110,6 +110,13 @@ describe("Zeus inside one conversation", () => {
     expect(db.tables.items.find((i) => i.id === COUNTY)?.text).toBe("Call the county planning office");
   });
 
+  it("adds a new item to that conversation", async () => {
+    api.rounds = [{ calls: [{ name: "add_item", input: { type: "todo", text: "Send Sam the gate code" } }] }, { text: "Added." }];
+    const answer = await askHere("Add a to-do to send Sam the gate code");
+    expect(db.tables.items.find((i) => i.text === "Send Sam the gate code")).toMatchObject({ user_id: OWNER, recording_id: REC, state: "active" });
+    expect(answer).toContain("✓ Added to-do: Send Sam the gate code");
+  });
+
   it("refuses to change or remove an item from another conversation, or one added by hand", async () => {
     db.tables.items[0].recording_id = "aaaaaaaa-0000-4000-8000-000000000009";
     db.tables.items[1].recording_id = null;
