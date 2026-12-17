@@ -11,6 +11,7 @@ import { api } from "@/lib/client/supabase";
 import { duration, stamp, when } from "@/lib/format";
 import { readPieces, seamText, type AudioPiece } from "@/lib/merge";
 import { ASSISTANT_NAME, CHEAP_MODEL } from "@/lib/models";
+import { explainFailure } from "@/lib/pipeline/explain";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
@@ -134,8 +135,12 @@ function Note() {
         <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status">
           <span>
             {STATUS_LABEL[rec.status]}{processing ? "…" : ""}
-            {rec.status === "failed" && rec.last_error ? `: ${rec.last_error}` : ""}
+            {rec.status === "failed" && rec.last_error ? `: ${explainFailure(rec.failed_step, rec.last_error)}` : ""}
             {processing && rec.attempts > 1 ? ` (attempt ${rec.attempts} of 3)` : ""}
+            {/* The raw error, for support, when it was put into plain words above. */}
+            {rec.status === "failed" && rec.last_error && explainFailure(rec.failed_step, rec.last_error) !== rec.last_error && (
+              <details className="small" data-testid="error-details"><summary>Details</summary><span className="mono">{rec.last_error}</span></details>
+            )}
           </span>
           {rec.status === "failed" && <button className="btn small" onClick={() => act("retry")}>Retry</button>}
         </div>

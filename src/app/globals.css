@@ -223,3 +223,6 @@ a.icon-btn { text-decoration: none; }
 .select { min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); padding: 4px 10px; font-size: 0.9rem; }
 /* Merged conversations: where one recording ends and the next begins. */
 .seam { margin: 10px 0 6px; padding: 6px 10px; border-left: 3px solid #2f6bff; background: var(--accent-soft); border-radius: 6px; font-size: 0.8rem; color: var(--muted); }
+/* A long error (an API reply with no spaces) wraps instead of pushing the Retry button off the screen. */
+.banner { flex-wrap: wrap; }
+.banner > span:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }

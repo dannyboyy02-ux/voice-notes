@@ -320,6 +320,19 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("note-status")).toContainText("Failed");
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   await shot(page, "06-note-failed");
+  // A refused API key, exactly as the phone showed it on 17 December 2026: said in plain words, with the raw
+  // reply under Details, and the long reply no longer pushes Retry off the screen.
+  const failed = db.recordings.find((r) => r.id === REC.failed)!;
+  Object.assign(failed, { failed_step: "extracting", last_error: '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_011Ci4Dr3RfNFuJfVKL2yumo"}' });
+  await page.reload();
+  await expect(page.getByTestId("note-status")).toContainText("Claude refused the app's API key");
+  await expect(page.getByTestId("note-status")).toContainText("ANTHROPIC_API_KEY");
+  await expect(page.getByRole("button", { name: "Retry" })).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("error-details").locator("summary").click();
+  await expect(page.getByTestId("error-details")).toContainText("invalid x-api-key");
+  const banner = (await page.getByTestId("note-status").boundingBox())!;
+  expect(banner.x + banner.width).toBeLessThanOrEqual(390);
+  await shot(page, "06b-note-key-refused");
 
   // The earlier search was kept, and is offered again the next time search is opened
   await page.getByRole("link", { name: "Home" }).click();
