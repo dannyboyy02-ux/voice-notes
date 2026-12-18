@@ -82,6 +82,9 @@ describe("merge route: commit", () => {
     const { id } = await res.json();
     const merged = db.tables.recordings.find((r) => r.id === id)!;
     expect(merged).toMatchObject({ user_id: OWNER, status: "transcribed", folder_id: "folder-1", started_at: "2026-11-18T14:00:00.000Z", speakers: 3 });
+    // Released for the worker only once everything is written.
+    expect(merged.attempts).toBe(0);
+    expect(db.calls.filter((c) => c.startsWith("insert recordings") || c.includes('"attempts"')).map((c) => c.split(" ")[0])).toEqual(["insert", "update"]);
     expect((merged.merged_from as { recording_id: string }[]).map((p) => p.recording_id)).toEqual([A, B]);
 
     const lines = db.tables.utterances.filter((u) => u.recording_id === id).sort((x, y) => Number(x.idx) - Number(y.idx));
@@ -132,5 +135,27 @@ describe("merge route: commit", () => {
     expect(res.status).toBe(500);
     expect(db.tables.recordings.map((r) => r.id).sort()).toEqual([A, B, THEIRS].sort());
     expect(db.tables.recordings.every((r) => !r.deleted_at && !r.merged_into)).toBe(true);
+  });
+
+  it("undoes itself when another merge (a double tap) took one of the originals first", async () => {
+    // Between this merge's checks and its last step, a second merge moves B to Trash.
+    const realFrom = db.client.from;
+    db.client.from = ((table: string) => {
+      const q = realFrom(table);
+      if (table !== "recordings") return q;
+      const update = q.update;
+      q.update = (patch: Record<string, unknown>) => {
+        if ("merged_into" in patch) db.tables.recordings.find((r) => r.id === B)!.deleted_at = "2026-12-18T00:00:01Z";
+        return update(patch);
+      };
+      return q;
+    }) as typeof db.client.from;
+    const before = db.tables.recordings.length;
+    const res = await call({ ids: [A, B], commit: true });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already_merged" });
+    // No second merged conversation, and A is back out of Trash.
+    expect(db.tables.recordings).toHaveLength(before);
+    expect(db.tables.recordings.find((r) => r.id === A)).toMatchObject({ deleted_at: null, merged_into: null });
   });
 });

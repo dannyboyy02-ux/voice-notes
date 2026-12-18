@@ -1,12 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLive } from "@/lib/client/use-live";
 import { useApp } from "@/components/AppShell";
 import Bolt from "@/components/Bolt";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { MoreIcon } from "@/components/icons";
-import ZeusChat from "@/components/ZeusChat";
 import { api } from "@/lib/client/supabase";
 import { duration, stamp, when } from "@/lib/format";
 import { readPieces, seamText, type AudioPiece } from "@/lib/merge";
@@ -14,6 +15,9 @@ import { ASSISTANT_NAME, CHEAP_MODEL } from "@/lib/models";
 import { explainFailure } from "@/lib/pipeline/explain";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
+
+// The chat is loaded only when its tab is opened, so a conversation opens without it.
+const ZeusChat = dynamic(() => import("@/components/ZeusChat"), { loading: () => <p className="muted">Loading…</p> });
 
 type Tab = "summary" | "transcript" | "zeus";
 const TABS: { id: Tab; label: React.ReactNode; name: string }[] = [
@@ -30,7 +34,7 @@ const TABS: { id: Tab; label: React.ReactNode; name: string }[] = [
  * the tab bar at the foot of the screen is the way out.
  */
 function Note() {
-  const { db, merging } = useApp();
+  const { db, merging, notify } = useApp();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const jumpTo = useSearchParams().get("t");
@@ -61,11 +65,7 @@ function Note() {
   }, [load]);
 
   const processing = !!rec && rec.status !== "ready" && rec.status !== "failed";
-  useEffect(() => {
-    if (!processing) return;
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [processing, load]);
+  useLive(load, processing ? 3000 : null);
 
   // The moment asked for may fall inside a line rather than exactly on its start, so use the last line that begins at or before it.
   const wanted = jumpTo === null ? null : Number(jumpTo);
@@ -97,7 +97,8 @@ function Note() {
   const toggle = async (i: Item) => {
     const state = i.state === "done" ? "active" : "done";
     setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state } : x)));
-    await db.from("items").update({ state }).eq("id", i.id);
+    const { error } = await db.from("items").update({ state }).eq("id", i.id);
+    if (error) { notify("That change did not save. Check the connection and try again."); setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state: i.state } : x))); }
   };
 
   const group = (title: string, list: Item[]) =>
@@ -106,7 +107,7 @@ function Note() {
         <div className="label">{title}</div>
         {list.map((i) => (
           <div className="item" key={i.id}>
-            <input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} />
+            <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>
             <div>
               {i.text}{" "}
               {i.due_at && <span className="pill">{when(i.due_at)}</span>}
@@ -132,7 +133,7 @@ function Note() {
       </div>
       <h1 data-testid="note-title">{rec.title ?? "Untitled recording"}</h1>
       {rec.status !== "ready" && (
-        <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status">
+        <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status" role="status">
           <span>
             {STATUS_LABEL[rec.status]}{processing ? "…" : ""}
             {rec.status === "failed" && rec.last_error ? `: ${explainFailure(rec.failed_step, rec.last_error)}` : ""}

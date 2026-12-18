@@ -231,7 +231,8 @@ export class Recorder {
       });
       this.emit();
       // One file must stay under the storage cap, so a long recording rolls into a new part.
-      if (part.bytes > this.cap && this.part === part && !this.stopping) void this.roll();
+      // Never while paused: a new part would start recording while the screen says Paused. It rolls on resume instead.
+      if (part.bytes > this.cap && this.part === part && !this.stopping && !this.paused) void this.roll();
     };
     recorder.start(CHUNK_MS);
     this.part = part;
@@ -286,6 +287,8 @@ export class Recorder {
     // Time spent paused is not quiet time: the count starts again.
     this.quiet?.reset(Date.now());
     this.quietStopIn = null;
+    // A part that filled up during the pause rolls over now, while recording.
+    if (p.bytes > this.cap) void this.roll();
     void this.acquireWakeLock().then(() => this.emit());
     this.emit();
   }

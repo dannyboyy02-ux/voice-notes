@@ -19,6 +19,7 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () =>
     let patch: Row = {};
     let inserted: Row[] = [];
     let head = false;
+    let returning = false;
     let limit = Infinity;
     let one: "single" | "maybe" | null = null;
 
@@ -31,7 +32,7 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () =>
         calls.push(`insert ${table} ${made.length}`);
         return { data: one ? { ...made[0] } : made.map((r) => ({ ...r })), error: null };
       }
-      if (op === "update") { for (const r of hit) Object.assign(r, patch); calls.push(`update ${table} ${JSON.stringify(patch)}`); return { data: null, error: null }; }
+      if (op === "update") { for (const r of hit) Object.assign(r, patch); calls.push(`update ${table} ${JSON.stringify(patch)}`); return { data: returning ? hit.map((r) => ({ ...r })) : null, error: null }; }
       if (op === "delete") { tables[table] = rows.filter((r) => !hit.includes(r)); calls.push(`delete ${table} ${hit.length}`); return { data: null, error: null }; }
       if (head) return { data: null, error: null, count: hit.length };
       const out = hit.slice(0, limit).map((r) => ({ ...r }));
@@ -40,12 +41,14 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () =>
     };
 
     const q = {
-      select(_cols?: string, opts?: { head?: boolean }) { if (op === "select") head = Boolean(opts?.head); return q; },
+      select(_cols?: string, opts?: { head?: boolean }) { if (op === "select") head = Boolean(opts?.head); else returning = true; return q; },
       update(p: Row) { op = "update"; patch = p; return q; },
       delete() { op = "delete"; return q; },
       insert(rows: Row | Row[]) { op = "insert"; inserted = Array.isArray(rows) ? rows : [rows]; return q; },
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return q; },
       neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return q; },
+      // Full-text search, roughly: a row matches when its text contains any of the query's words.
+      textSearch(_c: string, terms: string) { const ws = terms.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2); filters.push((r) => ws.some((w) => String(r.text ?? "").toLowerCase().includes(w))); return q; },
       is(c: string, v: null) { filters.push((r) => (r[c] ?? null) === v); return q; },
       not(c: string, _op: "is", v: null) { filters.push((r) => (r[c] ?? null) !== v); return q; },
       lt(c: string, v: string) { filters.push((r) => r[c] != null && String(r[c]) < v); return q; },

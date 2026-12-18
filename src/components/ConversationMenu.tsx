@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { deleteRecording } from "@/lib/client/recordings";
+import { deleteRecording, restoreRecording } from "@/lib/client/recordings";
 import { exportFileName, shareText, transcriptText, type ExportHead, type ExportLine } from "@/lib/export";
 import { duration } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
 import type { Folder, Recording } from "@/lib/types";
+import { useEscape } from "@/lib/client/use-escape";
 import { useApp } from "./AppShell";
 
 export type ConversationRow = Pick<Recording, "id" | "title" | "summary" | "started_at" | "duration_ms" | "status" | "part" | "storage_path"> & { speakers?: number | null; folder_id?: string | null; merged_from?: unknown };
@@ -39,8 +40,9 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
   /** Called after the conversation is deleted, in place of onChanged, by a screen that must then leave. */
   onDeleted?: () => void;
 }) {
-  const { db, trash, folders } = useApp();
+  const { db, trash, folders, notify } = useApp();
   const router = useRouter();
+  useEscape(onClose);
   const [folderList, setFolderList] = useState<Folder[]>([]);
   const [view, setView] = useState<"menu" | "move">("menu");
   const [message, setMessage] = useState("");
@@ -155,6 +157,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
   const remove = async () => {
     const failed = await deleteRecording(db, row, trash);
     if (failed) return setMessage(`Could not delete: ${failed}`);
+    if (trash) notify("Moved to Trash", async () => { await restoreRecording(db, row.id); await onChanged(); });
     onClose();
     if (onDeleted) onDeleted();
     else await onChanged();

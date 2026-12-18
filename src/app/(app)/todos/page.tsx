@@ -16,7 +16,7 @@ const EARLIER_PAGE = 50;
 function Row({ item, pill, onToggle, children }: { item: Item; pill?: React.ReactNode; onToggle: (i: Item) => void; children?: React.ReactNode }) {
   return (
     <div className="item" data-testid="item">
-      <input type="checkbox" checked={item.state === "done"} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} />
+      <label className="hit"><input type="checkbox" checked={item.state === "done"} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} /></label>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={item.state === "done" ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>
           {item.text} {pill}
@@ -37,7 +37,7 @@ function Row({ item, pill, onToggle, children }: { item: Item; pill?: React.Reac
 }
 
 export default function TodosPage() {
-  const { db, trash, refreshOverdue } = useApp();
+  const { db, trash, refreshOverdue, notify } = useApp();
   const [items, setItems] = useState<Item[] | null>(null);
   const [apple, setApple] = useState(false);
   // Completed before today: not loaded until asked for. withDoneAt is false on a database set up before
@@ -81,7 +81,8 @@ export default function TodosPage() {
     const { data } = await q.order("created_at", { ascending: false }).range(read, read + EARLIER_PAGE - 1);
     const page = (data as unknown as Item[] | null) ?? [];
     // What Done today already shows, or Trash hides, is left out.
-    const shown = new Set((items ?? []).map((i) => i.id));
+    // (An item ticked done meanwhile moves the rest down by one, so a page can repeat one already listed.)
+    const shown = new Set([...(items ?? []), ...(earlier?.list ?? [])].map((i) => i.id));
     const fresh = page.filter((i) => !shown.has(i.id) && !doneToday(i) && !i.recording?.deleted_at);
     setEarlier({ list: [...(earlier?.list ?? []), ...fresh], read: read + page.length, more: page.length === EARLIER_PAGE });
   };
@@ -97,8 +98,12 @@ export default function TodosPage() {
     // An older completed item opened again moves up to the open lists.
     const reopened = values.state && values.state !== "done" ? (earlier?.list ?? []).filter((i) => ids.includes(i.id)) : [];
     setItems((list) => [...(list?.map((i) => (ids.includes(i.id) ? { ...i, ...values, ...stamp } : i)) ?? []), ...reopened.map((i) => ({ ...i, ...values, ...stamp }))]);
-    if (reopened.length) setEarlier((e) => e && { ...e, list: e.list.filter((i) => !ids.includes(i.id)) });
-    await db.from("items").update(values).in("id", ids);
+    // Earlier pages are read by position in the done list; an item leaving it moves the rest up by one, so the
+    // position read so far moves back with it, or the next page would skip an item.
+    if (reopened.length) setEarlier((e) => e && { ...e, list: e.list.filter((i) => !ids.includes(i.id)), read: Math.max(0, e.read - reopened.length) });
+    const { error } = await db.from("items").update(values).in("id", ids);
+    // The screen changed first; if the save failed, put it back as the database has it and say so.
+    if (error) { notify("That change did not save. Check the connection and try again."); await load(); }
     refreshOverdue();
   };
   const toggle = (i: Item) => patch([i.id], { state: i.state === "done" ? "active" : "done" });

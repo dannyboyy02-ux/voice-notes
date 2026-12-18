@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { deleteRecording } from "@/lib/client/recordings";
+import { deleteRecording, restoreRecording } from "@/lib/client/recordings";
 import { duration } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
 import type { Folder } from "@/lib/types";
@@ -18,7 +18,7 @@ export const CONVERSATION_COLUMNS = "id, title, summary, started_at, duration_ms
  * (when, how long, how many speakers, its summary) with Share, Copy, Move to folder, Export and Delete beneath.
  */
 export default function ConversationList({ rows, testid, showStatus = false, showFolder = true, onChanged }: { rows: ConversationRow[]; testid: string; showStatus?: boolean; /** False inside a folder, where naming the folder on every row says nothing. */ showFolder?: boolean; onChanged: () => void | Promise<void> }) {
-  const { db, trash, folders, email } = useApp();
+  const { db, trash, folders, email, notify } = useApp();
   const [folderList, setFolderList] = useState<Folder[]>([]);
   // Goes up when the menu may have made or renamed a folder, so the names shown on rows are read again.
   const [folderTick, setFolderTick] = useState(0);
@@ -32,7 +32,10 @@ export default function ConversationList({ rows, testid, showStatus = false, sho
   }, [db, folders, folderTick]);
 
   const remove = async (r: ConversationRow) => {
-    await deleteRecording(db, r, trash);
+    const failed = await deleteRecording(db, r, trash);
+    if (failed) notify(`Could not delete it: ${failed}`);
+    else if (trash) notify("Moved to Trash", async () => { await restoreRecording(db, r.id); await onChanged(); });
+    else notify("Deleted");
     await onChanged();
   };
 

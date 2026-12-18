@@ -87,6 +87,9 @@ export async function POST(req: Request) {
   const created = await db.from("recordings").insert({
     id, user_id: owner.userId, started_at: first.started_at,
     time_zone: first.time_zone, duration_ms: plan.duration_ms, status: "transcribed", speakers: plan.speakers,
+    // Not claimable yet (the worker only takes rows with fewer than 3 attempts): its transcript is still being
+    // written. It is released as the last step below, so the summary is never written from half a transcript.
+    attempts: 3,
     folder_id: first.folder_id, merged_from: plan.pieces, part: 1,
   });
   if (created.error) return Response.json({ error: created.error.message }, { status: 500 });
@@ -118,8 +121,18 @@ export async function POST(req: Request) {
 
   // Only now do the originals move to Trash. Their items stay with them, hidden while they are there.
   const now = new Date().toISOString();
-  const trashed = await db.from("recordings").update({ deleted_at: now, merged_into: id }).in("id", ids).eq("user_id", owner.userId);
+  // Only originals still out of Trash are taken; if another merge (a double tap) got there first, this one is undone.
+  const trashed = await db.from("recordings").update({ deleted_at: now, merged_into: id }).in("id", ids).eq("user_id", owner.userId).is("deleted_at", null).select("id");
   if (trashed.error) return undo(trashed.error.message);
+  if ((trashed.data ?? []).length !== ids.length) {
+    const taken = (trashed.data ?? []).map((r) => r.id);
+    if (taken.length) await db.from("recordings").update({ deleted_at: null, merged_into: null }).in("id", taken).eq("merged_into", id);
+    await db.from("recordings").delete().eq("id", id);
+    return Response.json({ error: "already_merged" }, { status: 409 });
+  }
+  // Everything is in place: let the worker write the summary.
+  const released = await db.from("recordings").update({ attempts: 0 }).eq("id", id);
+  if (released.error) return undo(released.error.message);
 
   // Claude reads the joined transcript straight away for one title and summary, as after an upload.
   after(() => runUntilIdle(owner.userId).then(() => undefined));

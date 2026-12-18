@@ -11,7 +11,7 @@
  * Overlaps are found from the words themselves, not only the clocks: an imported file carries the
  * file's date, which is often when it was exported rather than when the meeting happened.
  */
-import { sameTask } from "./items";
+import { sameItem } from "./items";
 
 export type MergeLine = { speaker: string; start_ms: number; end_ms: number; text: string };
 
@@ -231,7 +231,10 @@ export function planMerge(sources: MergeSource[], options: { order?: string[]; s
       } else {
         // The cut: from the first line of this recording that runs on past the end of the previous one.
         // Everything before it is already in the previous recording; the previous one stops where it starts.
-        const k = src.lines.findIndex((l) => l.end_ms + shift! > prevEnd + 1500);
+        // A line counts as already heard if it ends within the overlap (plus a little slack for rough times),
+        // never more slack than the overlap itself: at a short clock seam a short new line is not in part 1.
+        const slack = Math.min(1500, Math.max(0, prevEnd - shift));
+        const k = src.lines.findIndex((l) => l.end_ms + shift! > prevEnd + slack);
         const before = w.lines.length;
         if (k === -1) {
           w.lines = [];
@@ -324,6 +327,7 @@ export function planMerge(sources: MergeSource[], options: { order?: string[]; s
 
 export type MergeItem = {
   id: string; recording_id: string; type: "todo" | "reminder"; text: string; at_ms: number | null;
+  due_at?: string | null; said?: string | null;
   state: "suggested" | "active" | "done" | "dismissed";
 };
 
@@ -340,7 +344,9 @@ export function mergeItems<T extends MergeItem>(items: T[], plan: MergePlan): T[
   for (const item of ordered) {
     if (!offset.has(item.recording_id)) continue;
     const placed = { ...item, at_ms: item.at_ms === null ? null : item.at_ms + offset.get(item.recording_id)! };
-    const twin = chosen.findIndex((c) => c.type === placed.type && sameTask(c.text, placed.text));
+    // Only a task picked up in two different recordings is one task; two items of the same recording are
+    // both kept (it already kept them apart), and so are two reminders at different times.
+    const twin = chosen.findIndex((c) => c.recording_id !== placed.recording_id && sameItem(c, placed));
     if (twin === -1) chosen.push(placed);
     else if (STATE_RANK[placed.state] > STATE_RANK[chosen[twin].state]) chosen[twin] = placed;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExtractionResult } from "./extract-schema";
-import { buildItemRows, onlyNewItems, sameTask } from "./items";
+import { buildItemRows, onlyNewItems, sameItem, sameTask } from "./items";
 
 const rec = { id: "rec-1", user_id: "user-1", started_at: "2026-11-10T19:05:00.000Z", time_zone: "America/New_York" };
 const base = { said: null, quote: null, at_ms: null, needs_review: false };
@@ -54,3 +54,24 @@ describe("onlyNewItems", () => {
     expect(onlyNewItems(fresh, [])).toEqual([{ text: "Email Sam the survey" }, { text: "Book the inspector" }]);
   });
 });
+
+describe("the same words at different times are different reminders", () => {
+  const at = (iso: string, said: string) => ({ type: "reminder", text: "Take medicine", due_at: iso, said });
+  it("keeps both of two reminders said in one go", () => {
+    const fresh = [at("2026-12-19T13:00:00.000Z", "at 8am"), at("2026-12-20T01:00:00.000Z", "at 8pm")];
+    expect(onlyNewItems(fresh, [])).toHaveLength(2);
+  });
+  it("still knows a reminder the owner moved to another time, by the words it was said with", () => {
+    const moved = { ...at("2026-12-21T15:00:00.000Z", "at 8am") };
+    expect(onlyNewItems([at("2026-12-19T13:00:00.000Z", "at 8am")], [moved])).toHaveLength(0);
+  });
+  it("keeps two tasks in one run that differ by a name", () => {
+    const fresh = [{ text: "Send the signed contract to Acme legal" }, { text: "Send the signed contract to Beta legal" }];
+    expect(onlyNewItems(fresh, [])).toHaveLength(2);
+  });
+  it("compares type and time as well as words", () => {
+    expect(sameItem({ text: "Call Sam", type: "todo" }, { text: "Call Sam", type: "reminder" })).toBe(false);
+    expect(sameItem({ text: "Call Sam", due_at: null }, { text: "call sam", due_at: null })).toBe(true);
+  });
+});
+

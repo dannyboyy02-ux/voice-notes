@@ -97,6 +97,8 @@ create table if not exists public.items (
   fts tsvector generated always as (to_tsvector('english', text)) stored
 );
 create index if not exists items_user_state on public.items (user_id, state);
+-- A conversation's own items: its Summary, Share and Export, extraction, Zeus and merging all look them up this way.
+create index if not exists items_recording on public.items (recording_id);
 create index if not exists items_due on public.items (due_at) where type = 'reminder' and state = 'active' and notified_at is null;
 -- When an item was completed. Set by the database (trigger below), so every way of ticking an item counts.
 -- Items completed before this column existed keep it empty.
@@ -222,6 +224,21 @@ create policy audio_own_files on storage.objects for all to authenticated
 create or replace function public.touch_updated_at() returns trigger
 language plpgsql set search_path = '' as $$
 begin new.updated_at := now(); return new; end $$;
+-- The signed-in app may move a recording to Trash or restore it, but only "now" counts as the time it was
+-- trashed: a backdated stamp would let it be erased at once instead of after 30 days. The server's own
+-- login (merging, the worker) is not affected.
+create or replace function public.guard_trash_time() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user = 'authenticated' and new.deleted_at is not null and new.deleted_at is distinct from old.deleted_at then
+    new.deleted_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists recordings_trash_time on public.recordings;
+create trigger recordings_trash_time before update on public.recordings
+  for each row execute function public.guard_trash_time();
+
 drop trigger if exists recordings_touch on public.recordings;
 create trigger recordings_touch before update on public.recordings
   for each row execute function public.touch_updated_at();
@@ -309,6 +326,9 @@ language sql security definer set search_path = '' as $$
       where type = 'reminder' and state = 'active' and due_at <= now()
         and notified_at is null and apple_sent_at is null
         and not exists (select 1 from public.recordings r where r.id = items.recording_id and r.deleted_at is not null)
+        -- A self-test's own due reminder is sent (it is made due straight away); a sample reminder left behind by
+        -- an abandoned self-test is not.
+        and (not is_test or created_at > now() - interval '1 hour')
       for update skip locked
       limit 20)
   returning i.*;
@@ -423,7 +443,8 @@ begin
   if exists (select 1 from public.items
               where type = 'reminder' and state = 'active' and due_at <= now()
                 and notified_at is null and apple_sent_at is null
-                and not exists (select 1 from public.recordings r where r.id = items.recording_id and r.deleted_at is not null))
+                and not exists (select 1 from public.recordings r where r.id = items.recording_id and r.deleted_at is not null)
+                and (not is_test or created_at > now() - interval '1 hour'))
      or exists (select 1 from public.recordings
                  where status in ('uploaded', 'transcribing', 'transcribed', 'extracting'))
      or exists (select 1 from public.recordings where deleted_at < now() - interval '30 days')
