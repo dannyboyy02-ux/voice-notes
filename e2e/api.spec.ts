@@ -70,7 +70,7 @@ test.describe("requests without a well-formed credential are refused first", () 
     expect(res.status()).toBe(503);
   });
 
-  for (const path of ["/api/zeus", "/api/kick", "/api/sync", "/api/push/test", "/api/recordings/aaaaaaaa-0000-4000-8000-000000000001/action"]) {
+  for (const path of ["/api/zeus", "/api/kick", "/api/sync", "/api/push/test", "/api/recordings/aaaaaaaa-0000-4000-8000-000000000001/action", "/api/recordings/merge", "/api/voices"]) {
     test(`${path} refuses a missing or malformed sign-in before asking Supabase`, async ({ request }) => {
       for (const headers of [{}, { authorization: "Bearer garbage" }, { authorization: "Bearer a.b" }] as Record<string, string>[]) {
         const res = await request.post(path, { headers, data: {} });
@@ -79,4 +79,11 @@ test.describe("requests without a well-formed credential are refused first", () 
       }
     });
   }
+
+  test("/api/stt-hook refuses a call without the speech service's secret", async ({ request }) => {
+    for (const headers of [{}, { "x-stt-hook": "0".repeat(64) }] as Record<string, string>[]) {
+      const res = await request.post("/api/stt-hook", { headers, data: {} });
+      expect([403, 503]).toContain(res.status());
+    }
+  });
 });

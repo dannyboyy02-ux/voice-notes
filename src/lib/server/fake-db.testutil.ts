@@ -72,6 +72,7 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () =>
       storage: {
         from: () => ({
           remove: async (paths: string[]) => { removed.push(...paths); return { data: paths, error: null }; },
+          upload: async (path: string) => { calls.push(`upload ${path}`); return { data: { path }, error: null }; },
           createSignedUrl: async (path: string) => { signed.push(path); return { data: { signedUrl: `https://signed.test/${path}` }, error: null }; },
           list: async () => ({ data: [], error: null }),
         }),

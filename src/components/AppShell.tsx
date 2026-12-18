@@ -10,7 +10,7 @@ import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
 import TabBar from "./TabBar";
 
-type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void;
+type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; /** pyannoteAI is set up on the server. */ voiceRecognition: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void;
   /** A short message above the bottom bar for a few seconds, with Undo when `undo` is given. */
   notify: (text: string, undo?: () => unknown) => void };
 const Ctx = createContext<App | null>(null);
@@ -20,12 +20,27 @@ export function useApp(): App {
   return app;
 }
 
+type Features = { trash: boolean; folders: boolean; merging: boolean; names: boolean };
+const FEATURE_COLUMNS: Record<keyof Features, string> = { trash: "deleted_at", folders: "folder_id", merging: "merged_from", names: "speaker_names" };
+
+/**
+ * Which features the database supports: each needs columns added by a newer supabase/setup.sql, and without
+ * them the app works as before. One query when the script is current (the usual case); one per feature otherwise.
+ */
+async function probeFeatures(client: SupabaseClient): Promise<Features> {
+  const keys = Object.keys(FEATURE_COLUMNS) as (keyof Features)[];
+  const all = await client.from("recordings").select(Object.values(FEATURE_COLUMNS).join(", ")).limit(1);
+  if (!all.error) return { trash: true, folders: true, merging: true, names: true };
+  const each = await Promise.all(keys.map((k) => client.from("recordings").select(FEATURE_COLUMNS[k]).limit(1)));
+  return Object.fromEntries(keys.map((k, i) => [k, !each[i].error])) as Features;
+}
+
 type Gate =
   | { kind: "loading" }
   | { kind: "setup"; missing: string[] }
   | { kind: "login" }
   | { kind: "not-owner"; userId: string; configured: boolean }
-  | { kind: "ready"; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; warning: string | null };
+  | { kind: "ready"; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; voiceRecognition: boolean; warning: string | null };
 
 
 function Login({ db, onDone }: { db: SupabaseClient; onDone: () => void }) {
@@ -105,7 +120,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (!live) return;
       setDb(client);
       if (!data.session) return setGate({ kind: "login" });
-      const sync = await api<{ userId?: string; yourUserId?: string; error?: string; missing?: string[]; databaseReady?: boolean; databaseError?: string }>("/api/sync").catch(() => null);
+      // The server check and the database's feature checks run at the same time: start-up waits for the slower, not the sum.
+      const [sync, features] = await Promise.all([
+        api<{ userId?: string; yourUserId?: string; error?: string; missing?: string[]; databaseReady?: boolean; databaseError?: string; voiceRecognition?: boolean }>("/api/sync").catch(() => null),
+        probeFeatures(client),
+      ]);
       if (!live) return;
       if (sync?.status === 401) {
         await client.auth.signOut();
@@ -121,15 +140,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           : sync.data.databaseReady === false
             ? `The database setup script has not been run yet (${sync.data.databaseError ?? "unknown error"}).`
             : null;
-      // Trash needs a column added by the newer database script; without it, deleting erases at once.
-      const probe = await client.from("recordings").select("deleted_at").limit(1);
-      // Folders need a table and a column from the same script.
-      const folderProbe = await client.from("recordings").select("folder_id").limit(1);
-      if (!live) return;
-      // Merging needs the columns the current script adds; without them the app says so instead of failing.
-      const mergeProbe = await client.from("recordings").select("merged_from").limit(1);
-      if (!live) return;
-      setGate({ kind: "ready", userId: data.session.user.id, email: data.session.user.email ?? "", trash: !probe.error, folders: !folderProbe.error, merging: !mergeProbe.error, warning });
+      setGate({ kind: "ready", userId: data.session.user.id, email: data.session.user.email ?? "", ...features, voiceRecognition: Boolean(sync?.data.voiceRecognition), warning });
       setPush(await checkPush());
     })();
     return () => { live = false; };
@@ -206,7 +217,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, push, setPush, refreshOverdue, notify }}>
+    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, names: gate.names, voiceRecognition: gate.voiceRecognition, push, setPush, refreshOverdue, notify }}>
       <RecorderProvider userId={gate.userId}>
       <div className="page">
         {gate.warning && <div className="banner rec">{gate.warning}</div>}

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
+import ItemEditor from "@/components/ItemEditor";
+import { applyNames, readNames } from "@/lib/speakers";
 import HomeHeader from "@/components/HomeHeader";
 import { APPLE_MAX_ITEMS, appleRemindersLink } from "@/lib/apple";
 import { byDoneAt, doneToday, startOfToday } from "@/lib/done";
@@ -13,15 +15,16 @@ const day = (iso: string) => new Date(iso).toLocaleDateString([], { weekday: "sh
 /** Older completed items load this many at a time. */
 const EARLIER_PAGE = 50;
 
-function Row({ item, pill, onToggle, children }: { item: Item; pill?: React.ReactNode; onToggle: (i: Item) => void; children?: React.ReactNode }) {
+function Row({ item, pill, onToggle, onEdit, children }: { item: Item; pill?: React.ReactNode; onToggle: (i: Item) => void; onEdit: (i: Item) => void; children?: React.ReactNode }) {
   return (
     <div className="item" data-testid="item">
       <label className="hit"><input type="checkbox" checked={item.state === "done"} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} /></label>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={item.state === "done" ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>
-          {item.text} {pill}
+        {/* Tap the wording to change it or its date. */}
+        <button className="item-text" style={item.state === "done" ? { textDecoration: "line-through", opacity: 0.6 } : undefined} onClick={() => onEdit(item)} aria-label={`Edit: ${item.text}`} data-testid="item-edit">
+          {applyNames(item.text, readNames(item.recording?.speaker_names))} {pill}
           {item.apple_sent_at && <span className="pill ok" style={{ marginLeft: 6 }}>In Apple Reminders</span>}
-        </div>
+        </button>
         {/* Where it came from and when, as one line. Tapping it opens the recording at that moment. */}
         {item.recording_id && item.recording ? (
           <Link className="source" href={`/notes/${item.recording_id}${item.at_ms !== null ? `?t=${item.at_ms}` : ""}`} data-testid="item-source">
@@ -37,7 +40,8 @@ function Row({ item, pill, onToggle, children }: { item: Item; pill?: React.Reac
 }
 
 export default function TodosPage() {
-  const { db, trash, refreshOverdue, notify } = useApp();
+  const { db, trash, names, refreshOverdue, notify } = useApp();
+  const [editing, setEditing] = useState<Item | null>(null);
   const [items, setItems] = useState<Item[] | null>(null);
   const [apple, setApple] = useState(false);
   // Completed before today: not loaded until asked for. withDoneAt is false on a database set up before
@@ -48,7 +52,7 @@ export default function TodosPage() {
   const [newText, setNewText] = useState("");
   const [dates, setDates] = useState<Record<string, string>>({});
 
-  const source = `recording:recordings(title, started_at${trash ? ", deleted_at" : ""})`;
+  const source = `recording:recordings(title, started_at${trash ? ", deleted_at" : ""}${names ? ", speaker_names" : ""})`;
   const load = useCallback(async () => {
     // Open items and today's completed ones are read separately, so completed items piling up can never
     // push an open one off the list.
@@ -133,16 +137,18 @@ export default function TodosPage() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newText.trim()) return;
-    await db.from("items").insert({ type: "todo", text: newText.trim(), state: "active" });
+    // The new item comes back from the insert and goes straight onto the list: no reload of everything.
+    const { data, error } = await db.from("items").insert({ type: "todo", text: newText.trim(), state: "active" }).select(ITEM_COLUMNS).single();
+    if (error || !data) return notify("Could not add it. Check the connection and try again.");
     setNewText("");
-    await load();
+    setItems((list) => [data as Item, ...(list ?? [])]);
   };
 
   const section = (title: string, list: Item[], pill: (i: Item) => React.ReactNode) =>
     list.length > 0 && (
       <section className="card">
         <div className="label">{title}</div>
-        {list.map((i) => <Row key={i.id} item={i} onToggle={toggle} pill={pill(i)} />)}
+        {list.map((i) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} pill={pill(i)} />)}
       </section>
     );
 
@@ -203,10 +209,14 @@ export default function TodosPage() {
         <section className="card" data-testid="earlier">
           <div className="label">Completed earlier</div>
           {earlier.list.length === 0 && <p className="small muted">Nothing completed before today.</p>}
-          {earlier.list.map((i) => <Row key={i.id} item={i} onToggle={toggle} pill={i.done_at ? <span className="pill">Done {day(i.done_at)}</span> : null} />)}
+          {earlier.list.map((i) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} pill={i.done_at ? <span className="pill">Done {day(i.done_at)}</span> : null} />)}
           {earlier.more && <button className="btn small secondary" onClick={() => void showEarlier()}>Show more</button>}
         </section>
       )}
+      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => {
+        setItems((list) => list?.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") ?? null);
+        setEarlier((e) => e && { ...e, list: e.list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") });
+      }} />}
     </>
   );
 }

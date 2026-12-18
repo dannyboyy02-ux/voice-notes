@@ -5,11 +5,39 @@
  * Kept free of server imports so the chat screen and the tests can use it.
  */
 export type ConfirmAction = "remove" | "complete";
-export type ConfirmPart = { kind: "text"; text: string } | { kind: "confirm"; action: ConfirmAction; id: string; raw: string };
+export type UndoValues = Record<string, string | number | boolean | null>;
+export type ConfirmPart =
+  | { kind: "text"; text: string }
+  | { kind: "confirm"; action: ConfirmAction; id: string; raw: string }
+  | { kind: "undo"; id: string; before: UndoValues; raw: string };
 
 const OPEN = "⟦"; // ⟦
 const CLOSE = "⟧"; // ⟧
-const MARKER = new RegExp(`${OPEN}confirm:(remove|complete):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})${CLOSE}`, "gi");
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const MARKER = new RegExp(`${OPEN}(?:confirm:(remove|complete):(${UUID})|undo:(${UUID}):([A-Za-z0-9_-]{1,2000}))${CLOSE}`, "gi");
+
+/** Base64url of UTF-8 JSON, the same in the browser and on the server. */
+function pack(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let bin = "";
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unpack(text: string): UndoValues | null {
+  try {
+    const bin = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+    const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as UndoValues) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Follows a change Zeus made: an Undo button that puts the item back as it was (only the server writes one). */
+export const undoMarker = (id: string, before: UndoValues) => `${OPEN}undo:${id.toLowerCase()}:${pack(before)}${CLOSE}`;
+
+/** The columns an Undo may set back: an item's own wording, time and state, nothing else. */
+export const UNDO_COLUMNS = ["text", "type", "due_at", "due_local", "state", "needs_review", "notified_at", "notified_via"] as const;
 
 export const confirmMarker = (action: ConfirmAction, id: string) => `${OPEN}confirm:${action}:${id.toLowerCase()}${CLOSE}`;
 
@@ -22,7 +50,13 @@ export function splitConfirm(content: string): ConfirmPart[] {
   let at = 0;
   for (const m of content.matchAll(MARKER)) {
     if (m.index > at) parts.push({ kind: "text", text: content.slice(at, m.index) });
-    parts.push({ kind: "confirm", action: m[1].toLowerCase() as ConfirmAction, id: m[2].toLowerCase(), raw: m[0] });
+    if (m[1]) parts.push({ kind: "confirm", action: m[1].toLowerCase() as ConfirmAction, id: m[2].toLowerCase(), raw: m[0] });
+    else {
+      const raw = unpack(m[4]);
+      // Only an item's own columns can be set back, whatever the marker holds.
+      const before = raw && Object.fromEntries(Object.entries(raw).filter(([k]) => (UNDO_COLUMNS as readonly string[]).includes(k)));
+      if (before && Object.keys(before).length) parts.push({ kind: "undo", id: m[3].toLowerCase(), before, raw: m[0] });
+    }
     at = m.index + m[0].length;
   }
   // A marker still arriving in the stream is not shown half-written.

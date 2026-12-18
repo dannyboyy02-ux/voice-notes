@@ -1,7 +1,8 @@
 import { after } from "next/server";
 import { z } from "zod";
-import { MAX_MERGE, mergeItems, planMerge, readPieces, type MergePlan, type MergeSource } from "@/lib/merge";
+import { MAX_MERGE, matchesFromNames, mergedNames, mergeItems, planMerge, readPieces, type MergePlan, type MergeSource } from "@/lib/merge";
 import { requireOwner } from "@/lib/server/auth";
+import { readNames } from "@/lib/speakers";
 import { adminDb } from "@/lib/server/db";
 import { runUntilIdle } from "@/lib/server/tick";
 
@@ -17,7 +18,7 @@ const Body = z.object({
 
 type Row = {
   id: string; user_id: string; title: string | null; started_at: string; time_zone: string; duration_ms: number | null;
-  status: string; is_test: boolean; deleted_at: string | null; folder_id: string | null; merged_from: unknown;
+  status: string; is_test: boolean; deleted_at: string | null; folder_id: string | null; merged_from: unknown; speaker_names?: unknown;
 };
 type ItemRow = Record<string, unknown> & {
   id: string; recording_id: string; type: "todo" | "reminder"; text: string; at_ms: number | null; state: "suggested" | "active" | "done" | "dismissed";
@@ -46,10 +47,14 @@ export async function POST(req: Request) {
   const db = adminDb();
 
   // Merging needs the columns added by the current supabase/setup.sql.
-  const probe = await db.from("recordings").select("merged_from, merged_into, deleted_at").limit(1);
-  const probeLines = await db.from("utterances").select("segment").limit(1);
+  const [probe, probeLines, probeNames] = await Promise.all([
+    db.from("recordings").select("merged_from, merged_into, deleted_at").limit(1),
+    db.from("utterances").select("segment").limit(1),
+    db.from("recordings").select("speaker_names").limit(1),
+  ]);
   const ready = !probe.error && !probeLines.error;
-  const cols = `id, user_id, title, started_at, time_zone, duration_ms, status, is_test, deleted_at, folder_id${ready ? ", merged_from" : ""}`;
+  const withNames = !probeNames.error;
+  const cols = `id, user_id, title, started_at, time_zone, duration_ms, status, is_test, deleted_at, folder_id${ready ? ", merged_from" : ""}${withNames ? ", speaker_names" : ""}`;
 
   const { data: recs, error } = await db.from("recordings").select(cols).in("id", ids).eq("user_id", owner.userId);
   if (error) return Response.json({ error: error.message }, { status: 500 });
@@ -73,13 +78,16 @@ export async function POST(req: Request) {
     };
   });
 
+  const namesById = Object.fromEntries(rows.map((r) => [r.id, readNames(r.speaker_names)]));
   let plan: MergePlan;
   try {
-    plan = planMerge(sources, { order, speakers });
+    // Speakers named the same in two recordings are matched for the owner; anything chosen on the preview wins.
+    const first = planMerge(sources, { order });
+    plan = planMerge(sources, { order: first.order, speakers: { ...matchesFromNames(first, namesById), ...speakers } });
   } catch (e) {
     return Response.json({ error: "cannot_merge", message: (e as Error).message }, { status: 400 });
   }
-  if (!commit) return Response.json({ ...preview(plan), databaseReady: ready });
+  if (!commit) return Response.json({ ...preview(plan), names: namesById, databaseReady: ready });
   if (!ready) return Response.json({ error: "database_update_needed" }, { status: 409 });
 
   const first = rows.find((r) => r.id === plan.order[0])!;
@@ -91,6 +99,7 @@ export async function POST(req: Request) {
     // written. It is released as the last step below, so the summary is never written from half a transcript.
     attempts: 3,
     folder_id: first.folder_id, merged_from: plan.pieces, part: 1,
+    ...(withNames ? { speaker_names: mergedNames(plan, namesById) } : {}),
   });
   if (created.error) return Response.json({ error: created.error.message }, { status: 500 });
 

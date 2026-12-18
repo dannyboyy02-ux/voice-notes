@@ -1,5 +1,6 @@
 /** Plain-text material Zeus is given. Kept free of server imports so it can be tested. */
-export type CtxRecording = { id: string; title: string | null; summary: string | null; started_at: string; time_zone: string; duration_ms: number | null };
+import { applyNames, speakerName, type SpeakerNames } from "./speakers";
+export type CtxRecording = { id: string; title: string | null; summary: string | null; started_at: string; time_zone: string; duration_ms: number | null; /** Speaker names, e.g. {"B": "Sam"}. */ names?: SpeakerNames };
 export type CtxLine = { recording_id: string; speaker: string; start_ms: number; text: string; /** Where a merged conversation's next recording begins. */ heading?: string };
 export type CtxItem = { id: string; recording_id: string | null; type: string; text: string; due_at: string | null; state: string; said: string | null };
 
@@ -27,17 +28,18 @@ function itemLine(i: CtxItem, timeZone: string): string {
 /** One recording: header, summary, items, and either its full transcript or only the matching lines. */
 export function formatRecording(rec: CtxRecording, items: CtxItem[], lines: CtxLine[], full: boolean): string {
   const mine = items.filter((i) => i.recording_id === rec.id);
+  const names = rec.names ?? {};
   const said = lines.filter((l) => l.recording_id === rec.id).sort((a, b) => a.start_ms - b.start_ms);
   const parts = [
     `<recording id="${rec.id}">`,
     `Title: ${esc(rec.title) || "Untitled"}`,
     `Recorded: ${when(rec.started_at, rec.time_zone)}${rec.duration_ms ? `, ${Math.max(1, Math.round(rec.duration_ms / 60000))} min` : ""}`,
-    `Summary: ${esc(rec.summary) || "none"}`,
+    `Summary: ${esc(applyNames(rec.summary ?? "", names)) || "none"}`,
   ];
-  if (mine.length) parts.push("Items:", ...mine.map((i) => itemLine(i, rec.time_zone)));
+  if (mine.length) parts.push("Items:", ...mine.map((i) => itemLine({ ...i, text: applyNames(i.text, names) }, rec.time_zone)));
   if (said.length) {
     parts.push(full ? "Transcript:" : "Matching transcript lines:");
-    parts.push(...said.map((l) => `${full && l.heading ? `--- ${esc(l.heading)} ---\n` : ""}[${stamp(l.start_ms)}] Speaker ${esc(l.speaker)}: ${esc(l.text)}`));
+    parts.push(...said.map((l) => `${full && l.heading ? `--- ${esc(l.heading)} ---\n` : ""}[${stamp(l.start_ms)}] ${esc(speakerName(l.speaker, names))}: ${esc(l.text)}`));
   }
   parts.push("</recording>");
   return parts.join("\n");
@@ -66,7 +68,7 @@ export function formatMatches(recs: CtxRecording[], lines: CtxLine[]): string {
   for (const r of recs) {
     const said = lines.filter((l) => l.recording_id === r.id).sort((a, b) => a.start_ms - b.start_ms);
     if (!said.length) continue;
-    out.push(`<matches recording="${r.id}" title="${esc(r.title) || "Untitled"}">`, ...said.map((l) => `[${stamp(l.start_ms)}] Speaker ${esc(l.speaker)}: ${esc(l.text)}`), "</matches>");
+    out.push(`<matches recording="${r.id}" title="${esc(r.title) || "Untitled"}">`, ...said.map((l) => `[${stamp(l.start_ms)}] ${esc(speakerName(l.speaker, r.names ?? {}))}: ${esc(l.text)}`), "</matches>");
   }
   return out.join("\n");
 }

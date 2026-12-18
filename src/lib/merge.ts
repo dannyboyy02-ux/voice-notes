@@ -394,3 +394,33 @@ export function withHeadings<T extends { segment?: number | null }>(lines: T[], 
     return { ...l, heading: seamText(pieces, seg, when) };
   });
 }
+
+/**
+ * Speakers already named the same in two recordings are the same person: those matches are made for the owner
+ * (who can still change them on the preview). Returns matches in the planner's "sourceId:label" form.
+ */
+export function matchesFromNames(plan: MergePlan, namesById: Record<string, Record<string, string>>): SpeakerMatches {
+  const out: SpeakerMatches = {};
+  const seen = new Map<string, string>(); // lower-case name -> the label it takes in the merge
+  for (const seg of plan.segments) {
+    const names = namesById[seg.id] ?? {};
+    for (const sp of seg.speakers) {
+      const name = names[sp.label]?.toLowerCase();
+      if (!name) continue;
+      const earlier = seen.get(name);
+      if (earlier && earlier !== sp.as) out[`${seg.id}:${sp.label}`] = earlier;
+      else if (!earlier) seen.set(name, sp.as);
+    }
+  }
+  return out;
+}
+
+/** The merged conversation's speaker names, carried over from the originals under the labels they take in the merge. */
+export function mergedNames(plan: MergePlan, namesById: Record<string, Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const seg of plan.segments) {
+    const names = namesById[seg.id] ?? {};
+    for (const sp of seg.speakers) if (names[sp.label] && !out[sp.as]) out[sp.as] = names[sp.label];
+  }
+  return out;
+}

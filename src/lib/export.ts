@@ -1,8 +1,9 @@
+import { applyNames, speakerName, type SpeakerNames } from "./speakers";
 /** Plain-text versions of a conversation, for the share sheet and for export. */
 
 export type ExportItem = { text: string; done: boolean; due?: string | null };
 export type ExportLine = { speaker: string; start_ms: number; text: string };
-export type ExportHead = { title: string | null; dateLabel: string; summary: string | null; items: ExportItem[] };
+export type ExportHead = { title: string | null; dateLabel: string; summary: string | null; items: ExportItem[]; /** Speaker names, used in place of "Speaker B". */ names?: SpeakerNames };
 
 const stamp = (ms: number) => {
   const s = Math.floor(ms / 1000);
@@ -13,10 +14,11 @@ const stamp = (ms: number) => {
 /** Title, date, summary and action items: what gets shared. */
 export function shareText(head: ExportHead): string {
   const out = [head.title ?? "Untitled recording", head.dateLabel];
-  if (head.summary) out.push("", head.summary);
+  const names = head.names ?? {};
+  if (head.summary) out.push("", applyNames(head.summary, names));
   if (head.items.length) {
     out.push("", "Action items");
-    for (const i of head.items) out.push(`${i.done ? "[x]" : "[ ]"} ${i.text}${i.due ? ` (${i.due})` : ""}`);
+    for (const i of head.items) out.push(`${i.done ? "[x]" : "[ ]"} ${applyNames(i.text, names)}${i.due ? ` (${i.due})` : ""}`);
   }
   return out.join("\n");
 }
@@ -25,7 +27,7 @@ export function shareText(head: ExportHead): string {
 export function transcriptText(head: ExportHead, lines: ExportLine[]): string {
   const out = [shareText(head), "", "Transcript"];
   if (!lines.length) out.push("(no transcript yet)");
-  for (const l of lines) out.push(`[${stamp(l.start_ms)}] Speaker ${l.speaker}: ${l.text}`);
+  for (const l of lines) out.push(`[${stamp(l.start_ms)}] ${speakerName(l.speaker, head.names ?? {})}: ${l.text}`);
   return out.join("\n") + "\n";
 }
 

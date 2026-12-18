@@ -284,3 +284,25 @@ describe("seamText and readPieces", () => {
     expect(readPieces([{ recording_id: 1 }])).toBeNull();
   });
 });
+
+describe("names carried through a merge", () => {
+  const a = { id: "a", title: "A", started_at: "2026-11-18T10:00:00Z", duration_ms: 20_000, lines: [
+    { speaker: "A", start_ms: 0, end_ms: 4000, text: "Morning, dock schedule first." },
+    { speaker: "B", start_ms: 5000, end_ms: 9000, text: "The crew starts on the sixteenth." },
+  ] };
+  const b = { id: "b", title: "B", started_at: "2026-11-18T11:00:00Z", duration_ms: 20_000, lines: [
+    { speaker: "A", start_ms: 0, end_ms: 4000, text: "Back again, fuel numbers now." },
+    { speaker: "B", start_ms: 5000, end_ms: 9000, text: "Eight percent over budget." },
+  ] };
+  const names = { a: { A: "Dan", B: "Sam" }, b: { A: "Sam", B: "Priya" } };
+  it("matches speakers named the same, and keeps every name", async () => {
+    const { matchesFromNames, mergedNames } = await import("./merge");
+    const first = planMerge([a, b]);
+    const matches = matchesFromNames(first, names);
+    // b's A is Sam, who is a's B.
+    expect(matches).toEqual({ "b:A": "B" });
+    const plan = planMerge([a, b], { speakers: matches });
+    expect(plan.speakers).toBe(3);
+    expect(mergedNames(plan, names)).toEqual({ A: "Dan", B: "Sam", C: "Priya" });
+  });
+});

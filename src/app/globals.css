@@ -23,7 +23,7 @@
 html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg); color: var(--ink);
-  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
@@ -234,3 +234,23 @@ a.icon-btn { text-decoration: none; }
 /* Short messages (Moved to Trash · Undo, a save that failed) above the bottom bar. */
 .toast { position: fixed; left: 12px; right: 12px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 30; max-width: 616px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); font-size: 0.92rem; }
 .toast .btn { background: var(--bg); color: var(--ink); }
+/* The audio player, pinned under the top of a conversation while it scrolls. */
+.player { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 4px; display: flex; flex-direction: column; gap: 4px; }
+.player-row { display: flex; align-items: center; gap: 8px; }
+.player .icon-btn.play { background: #2f6bff; color: #fff; }
+.player-time { flex: 1; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+.player-speed { min-width: 56px; }
+.player-scrub { width: 100%; accent-color: #2f6bff; min-height: 28px; }
+/* Transcript lines: tap to play from there; the line being spoken is marked. */
+.line-play { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; color: inherit; font: inherit; cursor: pointer; }
+.line-play.now { background: var(--accent-soft); }
+.line-play.jump { background: var(--warn-soft); }
+.spk-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+/* Tap a to-do's wording to edit it; tap the title to rename. */
+.item-text { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; flex: 1; min-width: 0; }
+.title-edit { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: text; }
+.title-input { font-size: 1.4rem; font-weight: 700; }
+/* Text follows the iPhone's text size (Settings > Display & Brightness > Text Size): the sizes above are in rem. */
+@supports (font: -apple-system-body) {
+  html { font: -apple-system-body; }
+}

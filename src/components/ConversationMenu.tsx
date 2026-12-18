@@ -8,6 +8,7 @@ import { duration } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
 import type { Folder, Recording } from "@/lib/types";
 import { useEscape } from "@/lib/client/use-escape";
+import { readNames } from "@/lib/speakers";
 import { useApp } from "./AppShell";
 
 export type ConversationRow = Pick<Recording, "id" | "title" | "summary" | "started_at" | "duration_ms" | "status" | "part" | "storage_path"> & { speakers?: number | null; folder_id?: string | null; merged_from?: unknown };
@@ -40,7 +41,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
   /** Called after the conversation is deleted, in place of onChanged, by a screen that must then leave. */
   onDeleted?: () => void;
 }) {
-  const { db, trash, folders, notify } = useApp();
+  const { db, trash, folders, names, notify } = useApp();
   const router = useRouter();
   useEscape(onClose);
   const [folderList, setFolderList] = useState<Folder[]>([]);
@@ -73,9 +74,12 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
   };
 
   const head = async (): Promise<ExportHead> => {
-    const { data } = await db.from("items").select("text, state, due_at").eq("recording_id", row.id).in("state", ["suggested", "active", "done"]).order("created_at");
+    const [{ data }, named] = await Promise.all([
+      db.from("items").select("text, state, due_at").eq("recording_id", row.id).in("state", ["suggested", "active", "done"]).order("created_at"),
+      names ? db.from("recordings").select("speaker_names").eq("id", row.id).maybeSingle() : Promise.resolve({ data: null }),
+    ]);
     const items = ((data as { text: string; state: string; due_at: string | null }[]) ?? []).map((i) => ({ text: i.text, done: i.state === "done", due: i.due_at ? dateLabel(i.due_at) : null }));
-    return { title: row.title, dateLabel: dateLabel(row.started_at), summary: row.summary, items };
+    return { title: row.title, dateLabel: dateLabel(row.started_at), summary: row.summary, items, names: readNames((named.data as { speaker_names?: unknown } | null)?.speaker_names) };
   };
   const transcript = async (): Promise<{ h: ExportHead; text: string }> => {
     const [h, lines] = await Promise.all([head(), db.from("utterances").select("speaker, start_ms, text").eq("recording_id", row.id).order("idx")]);

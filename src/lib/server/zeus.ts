@@ -3,8 +3,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { DateTime } from "luxon";
 import { isValidTimeZone, recordingAnchor, resolveDue } from "../dates";
 import { readPieces, withHeadings } from "../merge";
+import { readNames } from "../speakers";
 import { ASSISTANT_NAME, CHAT_MODEL } from "../models";
-import { confirmMarker, stripMarkerChars, WAITING_FOR_OWNER, type ConfirmAction } from "../zeus-confirm";
+import { confirmMarker, stripMarkerChars, undoMarker, WAITING_FOR_OWNER, type ConfirmAction, type UndoValues } from "../zeus-confirm";
 import { formatLooseItems, formatMatches, formatRecording, searchTerms, type CtxItem, type CtxLine, type CtxRecording, type ZeusContext } from "../zeus-context";
 import { TOOL_INPUTS, ZEUS_TOOLS, type ToolName } from "../zeus-tools";
 import { adminDb } from "./db";
@@ -31,15 +32,18 @@ const COLS_ITEM = "id, recording_id, type, text, due_at, state, said";
 export async function buildContext(userId: string, recordingId: string | null, question: string, timeZone = "UTC"): Promise<ZeusContext> {
   const db = adminDb();
   if (recordingId) {
-    const [{ data: rec }, { data: lines }, { data: items }] = await Promise.all([
+    // Merge pieces and speaker names come from newer columns, each read on its own so a database without them still works.
+    const [{ data: rec }, { data: lines }, { data: items }, extra, named] = await Promise.all([
       db.from("recordings").select(COLS_REC).eq("id", recordingId).eq("user_id", userId).maybeSingle(),
       db.from("utterances").select("recording_id, speaker, start_ms, text").eq("recording_id", recordingId).eq("user_id", userId).order("idx"),
       db.from("items").select(COLS_ITEM).eq("recording_id", recordingId).eq("user_id", userId).neq("state", "dismissed"),
+      db.from("recordings").select("merged_from").eq("id", recordingId).eq("user_id", userId).maybeSingle(),
+      db.from("recordings").select("speaker_names").eq("id", recordingId).eq("user_id", userId).maybeSingle(),
     ]);
     if (!rec) throw new Error("That recording was not found.");
+    const ctxRec = { ...(rec as CtxRecording), names: named.error ? {} : readNames((named.data as { speaker_names?: unknown } | null)?.speaker_names) };
     let said = (lines ?? []) as CtxLine[];
-    // A merged conversation: mark where each of its recordings begins. Skipped quietly on a database without merging.
-    const extra = await db.from("recordings").select("merged_from").eq("id", recordingId).eq("user_id", userId).maybeSingle();
+    // A merged conversation: mark where each of its recordings begins.
     const pieces = extra.error ? null : readPieces((extra.data as { merged_from?: unknown } | null)?.merged_from);
     if (pieces) {
       const segs = await db.from("utterances").select("segment").eq("recording_id", recordingId).eq("user_id", userId).order("idx");
@@ -48,7 +52,7 @@ export async function buildContext(userId: string, recordingId: string | null, q
         said = withHeadings(said.map((l, i) => ({ ...l, segment: (segs.data[i] as { segment: number }).segment })), pieces, (iso) => recordingAnchor(iso, r.time_zone));
       }
     }
-    return `The owner is asking about this one recording. You have its full transcript.\n\n${formatRecording(rec as CtxRecording, (items ?? []) as CtxItem[], said, true)}`;
+    return `The owner is asking about this one recording. You have its full transcript.\n\n${formatRecording(ctxRec, (items ?? []) as CtxItem[], said, true)}`;
   }
 
   const terms = searchTerms(question);
@@ -65,7 +69,13 @@ export async function buildContext(userId: string, recordingId: string | null, q
       ? db.from("utterances").select("recording_id, speaker, start_ms, text").eq("user_id", userId).textSearch("fts", terms, { type: "websearch", config: "english" }).limit(60)
       : Promise.resolve({ data: [] as CtxLine[] }),
   ]);
-  const list = (recs ?? []) as CtxRecording[];
+  let list = (recs ?? []) as CtxRecording[];
+  // Speaker names for the overview (a newer column: skipped quietly when the database does not have it).
+  const named = list.length ? await db.from("recordings").select("id, speaker_names").in("id", list.map((r) => r.id)).eq("user_id", userId) : null;
+  if (named && !named.error) {
+    const byId = new Map(((named.data ?? []) as { id: string; speaker_names: unknown }[]).map((r) => [r.id, readNames(r.speaker_names)]));
+    list = list.map((r) => ({ ...r, names: byId.get(r.id) ?? {} }));
+  }
   const all = [...(open ?? []), ...(done ?? [])] as CtxItem[];
   const loose = formatLooseItems(all, timeZone);
   if (!list.length) return `The owner has no finished recordings yet.${loose ? `\n\n${loose}` : ""}`;
@@ -80,7 +90,7 @@ export async function buildContext(userId: string, recordingId: string | null, q
 }
 
 /** confirm: a change the owner must approve with a tap; the server does not make it. */
-type ToolOutcome = { content: string; isError: boolean; note: string | null; confirm?: { action: ConfirmAction; id: string } };
+type ToolOutcome = { content: string; isError: boolean; note: string | null; confirm?: { action: ConfirmAction; id: string }; undo?: { id: string; before: UndoValues } };
 
 /** Runs one validated tool call. Every query is pinned to the owner's id, so Zeus can only touch the owner's items. */
 async function runTool(userId: string, timeZone: string, recordingId: string | null, name: string, rawInput: unknown): Promise<ToolOutcome> {
@@ -112,11 +122,12 @@ async function runTool(userId: string, timeZone: string, recordingId: string | n
       due_at: dueAt, due_local: input.due_local ?? null, state: "active", said: null,
     }).select("id").single();
     if (error) return { content: `Could not add it: ${error.message}`, isError: true, note: null };
-    return { content: JSON.stringify({ added: data.id, due_at: dueAt }), isError: false, note: `Added ${input.type === "todo" ? "to-do" : "reminder"}: ${input.text}${dueAt ? ` (${whenText(dueAt)})` : ""}` };
+    // Undo for an added item removes it again (a soft delete, as everywhere in the app).
+    return { content: JSON.stringify({ added: data.id, due_at: dueAt }), isError: false, note: `Added ${input.type === "todo" ? "to-do" : "reminder"}: ${input.text}${dueAt ? ` (${whenText(dueAt)})` : ""}`, undo: { id: data.id, before: { state: "dismissed" } } };
   }
 
   const itemId = (parsed.data as { id: string }).id;
-  const { data: item } = await db.from("items").select("id, recording_id, text, state, due_at, apple_sent_at").eq("id", itemId).eq("user_id", userId).maybeSingle();
+  const { data: item } = await db.from("items").select("id, recording_id, text, type, state, due_at, due_local, needs_review, notified_at, notified_via, apple_sent_at").eq("id", itemId).eq("user_id", userId).maybeSingle();
   if (!item) return { content: "No item with that id belongs to the owner.", isError: true, note: null };
   // Asked from inside one conversation, Zeus may change only that conversation's own items, whatever id it is given.
   if (recordingId && item.recording_id !== recordingId) {
@@ -161,10 +172,13 @@ async function runTool(userId: string, timeZone: string, recordingId: string | n
   if (patch.due_at && item.apple_sent_at) caveats.push("This item was already sent to Apple Reminders: the copy there keeps its old time, and items sent to Apple do not alert in this app.");
   if (patch.due_at && finalState !== "active") caveats.push(`The item is ${finalState}, so it will not alert unless it is marked active.`);
   const note = `Updated "${input.text ?? item.text}": ${did.join(", ")}`;
+  // Undo puts back exactly the columns this change touched, as they were.
+  const before = Object.fromEntries(Object.keys(patch).map((k) => [k, (item as Record<string, unknown>)[k] ?? null])) as UndoValues;
+  const undo = { id: itemId, before };
   if (caveats.length) {
-    return { content: JSON.stringify({ updated: itemId, ...patch, ...waiting, tell_the_owner: caveats }), isError: false, note, confirm };
+    return { content: JSON.stringify({ updated: itemId, ...patch, ...waiting, tell_the_owner: caveats }), isError: false, note, confirm, undo };
   }
-  return { content: JSON.stringify({ updated: itemId, ...patch, ...waiting }), isError: false, note, confirm };
+  return { content: JSON.stringify({ updated: itemId, ...patch, ...waiting }), isError: false, note, confirm, undo };
 }
 
 let client: Anthropic | null = null;
@@ -242,7 +256,7 @@ export function streamAnswer(
           for (const call of calls) {
             const out = await runTool(opts.userId, timeZone, opts.recordingId, call.name, call.input);
             // The note repeats item wording (from the model or the database), so it cannot carry a confirm marker either.
-            if (out.note) say(`\n✓ ${stripMarkerChars(out.note)}\n`);
+            if (out.note) say(`\n✓ ${stripMarkerChars(out.note)}${out.undo ? ` ${undoMarker(out.undo.id, out.undo.before)}` : ""}\n`);
             if (out.confirm) say(`\n${confirmMarker(out.confirm.action, out.confirm.id)}\n`);
             results.push({ type: "tool_result", tool_use_id: call.id, content: out.content, is_error: out.isError });
           }
