@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useApp } from "@/components/AppShell";
+import VoicesSettings from "@/components/VoicesSettings";
 import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
 import { enablePush } from "@/lib/client/push";
 import { api } from "@/lib/client/supabase";
@@ -164,6 +165,8 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <VoicesSettings />
 
       <div className="group-title">Data</div>
       <section className="group">

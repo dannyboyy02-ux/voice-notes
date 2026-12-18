@@ -1,6 +1,7 @@
 import { requireOwner } from "@/lib/server/auth";
 import { adminDb } from "@/lib/server/db";
 import { appUrl, missingEnv } from "@/lib/server/env";
+import { voicesEnabled } from "@/lib/server/voices";
 
 export const dynamic = "force-dynamic";
 
@@ -9,11 +10,14 @@ export async function POST(req: Request) {
   const owner = await requireOwner(req);
   if (owner instanceof Response) return owner;
   const db = adminDb();
-  const set = await db.rpc("set_app_url", { p_url: appUrl(req) });
-  // The database rules admit only this account. Saving it here keeps them in step with OWNER_USER_ID.
-  // Before the newest supabase/setup.sql is run the function does not exist yet; that is reported, not fatal.
-  const savedOwner = await db.rpc("set_owner", { p_owner: owner.userId });
-  const state = await db.rpc("scheduler_state");
+  // The three calls are independent, so they run together: app start-up waits for one round trip, not three.
+  // set_owner: the database rules admit only this account; saving it here keeps them in step with OWNER_USER_ID.
+  // Before the newest supabase/setup.sql is run that function does not exist yet; that is reported, not fatal.
+  const [set, savedOwner, state] = await Promise.all([
+    db.rpc("set_app_url", { p_url: appUrl(req) }),
+    db.rpc("set_owner", { p_owner: owner.userId }),
+    db.rpc("scheduler_state"),
+  ]);
   return Response.json({
     ok: true,
     userId: owner.userId,
@@ -22,5 +26,6 @@ export async function POST(req: Request) {
     databaseError: set.error?.message ?? state.error?.message ?? null,
     scheduler: state.data ?? null,
     ownerSaved: !savedOwner.error,
+    voiceRecognition: voicesEnabled(),
   });
 }

@@ -8,12 +8,17 @@ import { useApp } from "@/components/AppShell";
 import Bolt from "@/components/Bolt";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { MoreIcon } from "@/components/icons";
+import ItemEditor from "@/components/ItemEditor";
+import { PlayerBar, usePlayer } from "@/components/Player";
+import SpeakerSheet from "@/components/SpeakerSheet";
 import { api } from "@/lib/client/supabase";
 import { duration, stamp, when } from "@/lib/format";
-import { readPieces, seamText, type AudioPiece } from "@/lib/merge";
+import { readPieces, seamText } from "@/lib/merge";
 import { ASSISTANT_NAME, CHEAP_MODEL } from "@/lib/models";
 import { explainFailure } from "@/lib/pipeline/explain";
 import { STATUS_LABEL } from "@/lib/pipeline/steps";
+import { currentLine, sourcesFor } from "@/lib/playback";
+import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
 // The chat is loaded only when its tab is opened, so a conversation opens without it.
@@ -41,8 +46,11 @@ function Note() {
   const [rec, setRec] = useState<Recording | null | undefined>(undefined);
   const [items, setItems] = useState<Item[]>([]);
   const [lines, setLines] = useState<Utterance[]>([]);
-  const [audioUrl, setAudioUrl] = useState("");
   const [message, setMessage] = useState("");
+  const [naming, setNaming] = useState<string[] | null>(null);
+  const [knownNames, setKnownNames] = useState<string[]>([]);
+  const [editing, setEditing] = useState<Item | null>(null);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   // Arriving at a moment in the conversation (from a search hit, say) opens on the transcript.
   const [tab, setTab] = useState<Tab>(jumpTo ? "transcript" : "summary");
   const [menu, setMenu] = useState(false);
@@ -67,6 +75,32 @@ function Note() {
   const processing = !!rec && rec.status !== "ready" && rec.status !== "failed";
   useLive(load, processing ? 3000 : null);
 
+  // The audio: one player for the whole conversation (a merged one plays each original's stretch in turn).
+  const pieces = rec ? readPieces(rec.merged_from) : null;
+  const sources = rec && !rec.audio_deleted_at && (rec.storage_path || pieces) ? sourcesFor(rec, pieces) : [];
+  const ownPath = rec?.storage_path ?? null;
+  const sign = useCallback(async (recordingId: string) => {
+    let path = recordingId === id ? ownPath : null;
+    if (recordingId !== id) {
+      const { data: row } = await db.from("recordings").select("storage_path").eq("id", recordingId).maybeSingle();
+      path = (row as { storage_path: string | null } | null)?.storage_path ?? null;
+    }
+    if (!path) return null;
+    const { data } = await db.storage.from("audio").createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
+  }, [db, id, ownPath]);
+  const totalMs = rec?.duration_ms ?? lines.at(-1)?.end_ms ?? 0;
+  const player = usePlayer(sources, sign, totalMs);
+  const starts = lines.map((l) => l.start_ms);
+  const speaking = player.playing || player.ms > 0 ? currentLine(starts, player.ms) : -1;
+
+  // While playing on the transcript, keep the line being spoken in view (only scrolling when it is off screen).
+  useEffect(() => {
+    if (!player.playing || tab !== "transcript" || speaking < 0) return;
+    document.getElementById(`u-${starts[speaking]}`)?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the spoken line only
+  }, [speaking, player.playing, tab]);
+
   // The moment asked for may fall inside a line rather than exactly on its start, so use the last line that begins at or before it.
   const wanted = jumpTo === null ? null : Number(jumpTo);
   const nearest = wanted === null || !lines.length ? null : (lines.filter((l) => l.start_ms <= wanted).at(-1) ?? lines[0]).start_ms;
@@ -88,11 +122,28 @@ function Note() {
     else setMessage(action === "redo" ? "Redoing with the best model. This takes about a minute." : "Trying again.");
     await load();
   };
-  const play = async () => {
-    if (!rec.storage_path) return;
-    const { data, error } = await db.storage.from("audio").createSignedUrl(rec.storage_path, 3600);
-    if (error || !data) setMessage("Could not load the audio.");
-    else setAudioUrl(data.signedUrl);
+  const names: SpeakerNames = readNames(rec.speaker_names);
+  const openNaming = (labels: string[]) => {
+    setNaming(labels);
+    // Names used in other conversations are offered as suggestions.
+    void db.from("recordings").select("speaker_names").not("speaker_names", "is", null).limit(200)
+      .then(({ data }) => setKnownNames([...new Set(((data ?? []) as { speaker_names: unknown }[]).flatMap((r) => Object.values(readNames(r.speaker_names))))].sort()));
+  };
+  const saveNames = async (next: SpeakerNames): Promise<string | null> => {
+    const { error } = await db.from("recordings").update({ speaker_names: next }).eq("id", id);
+    if (error) return error.message.includes("speaker_names") ? "Naming speakers needs the newest database script. Run supabase/setup.sql once." : `Could not save: ${error.message}`;
+    setRec((r) => (r ? { ...r, speaker_names: next } : r));
+    // Naming a speaker also teaches the app their voice, when voice recognition is set up (best effort).
+    void api(`/api/voices`, { recordingId: id, names: next }).catch(() => {});
+    return null;
+  };
+  const saveTitle = async () => {
+    const clean = (titleDraft ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    setTitleDraft(null);
+    if (!clean || clean === rec.title) return;
+    const { error } = await db.from("recordings").update({ title: clean }).eq("id", id);
+    if (error) return notify(error.message.includes("permission") ? "Renaming needs the newest database script. Run supabase/setup.sql once." : `Could not rename it: ${error.message}`);
+    setRec((r) => (r ? { ...r, title: clean } : r));
   };
   const toggle = async (i: Item) => {
     const state = i.state === "done" ? "active" : "done";
@@ -108,18 +159,16 @@ function Note() {
         {list.map((i) => (
           <div className="item" key={i.id}>
             <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>
-            <div>
-              {i.text}{" "}
+            <button className="item-text" onClick={() => setEditing(i)} aria-label={`Edit: ${i.text}`} data-testid="item-edit">
+              {applyNames(i.text, names)}{" "}
               {i.due_at && <span className="pill">{when(i.due_at)}</span>}
               {!i.due_at && i.said && <span className="pill warn">“{i.said}”</span>}
-            </div>
+            </button>
           </div>
         ))}
       </>
     );
-  const speakerNames = [...new Set(lines.map((l) => l.speaker))];
-  // A merged conversation: its recordings, each with its own audio, and a divider where each begins.
-  const pieces = readPieces(rec.merged_from);
+  const labels = [...new Set(lines.map((l) => l.speaker))];
   const waiting = processing ? "It appears here once the recording has been processed." : "There is none for this recording.";
 
   return (
@@ -131,7 +180,13 @@ function Note() {
         </div>
         <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Conversation options" aria-haspopup="dialog" data-testid="note-options"><MoreIcon /></button>
       </div>
-      <h1 data-testid="note-title">{rec.title ?? "Untitled recording"}</h1>
+      {titleDraft === null ? (
+        <h1><button className="title-edit" onClick={() => setTitleDraft(rec.title ?? "")} aria-label={`Rename: ${rec.title ?? "Untitled recording"}`} data-testid="note-title">{rec.title ?? "Untitled recording"}</button></h1>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void saveTitle(); }}>
+          <input className="input title-input" autoFocus maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => void saveTitle()} aria-label="Title" data-testid="title-input" />
+        </form>
+      )}
       {rec.status !== "ready" && (
         <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status" role="status">
           <span>
@@ -153,10 +208,11 @@ function Note() {
           <button key={t.id} role="tab" aria-selected={tab === t.id} aria-label={t.name} className={tab === t.id ? "on" : ""} onClick={() => { setTab(t.id); if (t.id === "summary") void load(); }} data-testid={`tab-${t.id}`}>{t.label}</button>
         ))}
       </div>
+      {tab !== "zeus" && sources.length > 0 && <PlayerBar player={player} totalMs={totalMs} />}
 
       {tab === "summary" && (
         <>
-          {rec.summary ? <p data-testid="note-summary">{rec.summary}</p> : <p className="muted">No summary yet. {waiting}</p>}
+          {rec.summary ? <p data-testid="note-summary">{applyNames(rec.summary, names)}</p> : <p className="muted">No summary yet. {waiting}</p>}
 
           {items.length > 0 && (
             <section className="card">
@@ -167,10 +223,8 @@ function Note() {
           )}
 
           <section className="card">
-            {pieces && <MergedAudio pieces={pieces} />}
-            {rec.storage_path && !audioUrl && <button className="btn secondary" onClick={play}>Play audio</button>}
-            {audioUrl && <audio controls src={audioUrl} style={{ width: "100%" }} />}
             {rec.audio_deleted_at && <p className="small muted">The audio was deleted 30 days after processing. The transcript stays.</p>}
+            {player.missing && sources.length > 0 && <p className="small muted" data-testid="audio-missing">The audio is no longer kept. The transcript stays.</p>}
             {/* Redo has the best model read the transcript again. Offered only where the cheaper model did the
                 reading: a recording the best model already read would just be read again by the same model. */}
             {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
@@ -183,14 +237,20 @@ function Note() {
       {tab === "transcript" && (
         lines.length > 0 ? (
           <section className="card" data-testid="transcript">
-            <div className="label">{speakerNames.length > 1 ? `${speakerNames.length} speakers` : "One speaker"}</div>
+            <div className="spread">
+              <span className="label">{labels.length > 1 ? `${labels.length} speakers` : "One speaker"}</span>
+              <button className="btn small secondary" onClick={() => openNaming(labels)} data-testid="name-speakers">{Object.keys(names).length ? "Rename speakers" : "Name speakers"}</button>
+            </div>
             {lines.map((l, i) => (
               <div key={l.idx}>
                 {pieces && (i === 0 || (lines[i - 1].segment ?? 0) !== (l.segment ?? 0)) && (
                   <div className="seam" data-testid="seam">{seamText(pieces, l.segment ?? 0, dateLabel)}</div>
                 )}
-                <div id={`u-${l.start_ms}`} style={nearest === l.start_ms ? { background: "var(--warn-soft)", borderRadius: 8, padding: 4 } : undefined}>
-                  <span className="spk">Speaker {l.speaker}</span> <span className="small muted">{stamp(l.start_ms)}</span>
+                {/* Tap a line to play from there; the line being spoken is marked. */}
+                <div id={`u-${l.start_ms}`} role="button" tabIndex={0} className={`line-play${i === speaking ? " now" : nearest === l.start_ms && speaking < 0 ? " jump" : ""}`}
+                  onClick={() => player.playAt(l.start_ms)} onKeyDown={(e) => { if (e.key === "Enter") player.playAt(l.start_ms); }} aria-current={i === speaking ? "true" : undefined} data-testid="line">
+                  <button className="spk-name" onClick={(e) => { e.stopPropagation(); openNaming(labels); }} aria-label={`Name ${speakerName(l.speaker, names)}`}>{speakerName(l.speaker, names)}</button>{" "}
+                  <span className="small muted">{stamp(l.start_ms)}</span>
                   <div>{l.text}</div>
                 </div>
               </div>
@@ -207,6 +267,11 @@ function Note() {
           : <p className="muted">{ASSISTANT_NAME} can answer questions about this conversation once it has a transcript.</p>
       )}
 
+      {naming && (
+        <SpeakerSheet labels={naming} names={names} known={knownNames} onSave={saveNames} onClose={() => setNaming(null)}
+          samples={Object.fromEntries(naming.map((l) => [l, lines.filter((x) => x.speaker === l).slice(0, 2).map((x) => (x.text.length > 90 ? `${x.text.slice(0, 87)}…` : x.text))]))} />
+      )}
+      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => setItems((list) => list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed"))} />}
       {menu && (
         <ConversationMenu
           row={rec}
@@ -216,39 +281,6 @@ function Note() {
           onDeleted={() => router.push("/notes")}
         />
       )}
-    </>
-  );
-}
-
-/**
- * The audio of a merged conversation: one player per recording it was made from, each playing only the
- * stretch that is used (a stretch heard in two recordings plays from the first). The files stay with the
- * originals, so a recording whose audio has been deleted shows that instead.
- */
-function MergedAudio({ pieces }: { pieces: AudioPiece[] }) {
-  const { db } = useApp();
-  const [urls, setUrls] = useState<Record<number, string | null>>({});
-  const play = async (i: number) => {
-    const { data: row } = await db.from("recordings").select("storage_path").eq("id", pieces[i].recording_id).maybeSingle();
-    const path = (row as { storage_path: string | null } | null)?.storage_path;
-    if (!path) return setUrls((u) => ({ ...u, [i]: null }));
-    const { data } = await db.storage.from("audio").createSignedUrl(path, 3600);
-    const p = pieces[i];
-    setUrls((u) => ({ ...u, [i]: data ? `${data.signedUrl}#t=${(p.from_ms / 1000).toFixed(1)},${(p.to_ms / 1000).toFixed(1)}` : null }));
-  };
-  return (
-    <>
-      <div className="label">Audio, recording by recording</div>
-      {pieces.map((p, i) => (
-        <div key={i} data-testid="merged-audio">
-          <div className="spread">
-            <span className="small">{i + 1}. {p.title ?? "Untitled recording"} <span className="muted">· {dateLabel(p.started_at)}</span></span>
-            {urls[i] === undefined && <button className="btn small secondary" onClick={() => play(i)}>Play</button>}
-          </div>
-          {urls[i] === null && <p className="small muted">This recording&apos;s audio is no longer kept.</p>}
-          {urls[i] && <audio controls src={urls[i]!} style={{ width: "100%" }} />}
-        </div>
-      ))}
     </>
   );
 }

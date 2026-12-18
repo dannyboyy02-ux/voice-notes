@@ -26,7 +26,7 @@ const stamp = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, "0")
 
 export function buildUserMessage(input: Omit<ExtractInput, "model">): string {
   const body = input.lines
-    .map((l) => `${l.heading ? `--- ${l.heading.replace(/-{3,}/g, "-")} ---\n` : ""}[${stamp(l.start_ms)} | at_ms=${l.start_ms}] Speaker ${l.speaker}: ${l.text}`)
+    .map((l) => `${l.heading ? `--- ${l.heading.replace(/-{3,}/g, "-")} ---\n` : ""}[${stamp(l.start_ms)} | at_ms=${l.start_ms}] ${/^[A-Z][A-Z0-9]{0,3}$/.test(l.speaker) ? `Speaker ${l.speaker}` : l.speaker}: ${l.text}`)
     .join("\n");
   return `Recording started: ${recordingAnchor(input.startedAt, input.timeZone)}\nTime zone: ${input.timeZone}\n\n<transcript>\n${body}\n</transcript>`;
 }

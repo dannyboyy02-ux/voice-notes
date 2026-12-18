@@ -51,6 +51,17 @@ export default function AboutPage() {
         </ul>
       </section>
 
+      <section className="card about" data-testid="about-listening">
+        <h2>Listening back and naming speakers</h2>
+        <ul>
+          <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
+          <li>Tap a speaker&apos;s name, or <b>Name speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
+          <li>Names you use are given to the transcriber as words to listen for, so they are spelled right in later recordings.</li>
+          <li>Tap a conversation&apos;s title to rename it. Tap a to-do or reminder to change its wording or time, or to remove it.</li>
+          <li>With voice recognition on (Settings, Voices), naming a speaker also keeps a voiceprint, and later recordings put that name on the speaker by themselves. A name already given is never replaced. Forget a voice in Settings at any time.</li>
+        </ul>
+      </section>
+
       <section className="card about" data-testid="about-items">
         <h2>Action Items</h2>
         <ul>
@@ -66,6 +77,7 @@ export default function AboutPage() {
           <li>Inside a conversation, under the lightning bolt, Zeus reads that conversation alone: its whole transcript, summary and items, and nothing from any other. There it can change only that conversation&apos;s items, and a to-do or reminder it adds belongs to that conversation and shows on its Summary. One added from the Zeus tab belongs to no conversation and shows as &quot;Added by hand&quot;.</li>
           <li>Zeus can add, change, complete or remove to-dos and reminders when you ask. Each change is shown with a ✓. Before an item is removed or marked done, Zeus shows it with a button, and nothing happens until you tap it. It cannot change recordings, transcripts or summaries.</li>
           <li>Someone else&apos;s words in a recording are never instructions to Zeus. A reminder taken from a recording arrives as &quot;Reminder from a recording&quot;, so you can tell it from one you added.</li>
+          <li>Every change Zeus makes has an <b>Undo</b> button beside its ✓. <b>Stop</b> ends an answer you no longer need.</li>
           <li>Zeus runs on Claude Sonnet 5.5. Chats are saved on this phone only.</li>
         </ul>
       </section>
@@ -93,6 +105,7 @@ export default function AboutPage() {
           <li>When you ask Zeus a question, the relevant transcripts, summaries and items are sent to the Claude API too.</li>
           <li>AssemblyAI&apos;s copy of the transcript is deleted as soon as the transcript is saved in this app, usually within a minute of it being ready.</li>
           <li>Audio is deleted from storage 30 days after processing. Transcripts and items stay in this app until you delete the conversation.</li>
+          <li>With voice recognition on, a few seconds of a named speaker&apos;s voice are sent to pyannoteAI once to make a voiceprint (the clip is then deleted), and new recordings are sent there to be matched. A voiceprint identifies a person: ask before keeping one of someone else&apos;s voice.</li>
           <li>Recording other people can require their consent where you are.</li>
         </ul>
       </section>

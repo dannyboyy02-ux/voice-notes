@@ -57,6 +57,15 @@ create index if not exists recordings_folder on public.recordings (folder_id);
 -- in the merged timeline); its originals go to Trash and point at it; each transcript line says which piece it came from.
 alter table public.recordings add column if not exists merged_from jsonb;
 alter table public.recordings add column if not exists merged_into uuid references public.recordings (id) on delete set null;
+-- Speaker names, e.g. {"B": "Sam"}: given by the owner or by voice recognition, used wherever that speaker appears.
+alter table public.recordings add column if not exists speaker_names jsonb;
+do $$ begin
+  alter table public.recordings add constraint recordings_speaker_names_shape
+    check (speaker_names is null or (jsonb_typeof(speaker_names) = 'object' and pg_column_size(speaker_names) < 4096));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.recordings add constraint recordings_title_length check (title is null or char_length(title) <= 200);
+exception when duplicate_object then null; end $$;
 create index if not exists recordings_user_started on public.recordings (user_id, started_at desc);
 create index if not exists recordings_status on public.recordings (status);
 create index if not exists recordings_fts on public.recordings using gin (fts);
@@ -75,6 +84,22 @@ create table if not exists public.utterances (
 );
 create index if not exists utterances_fts on public.utterances using gin (fts);
 alter table public.utterances add column if not exists segment smallint not null default 0;
+
+-- Voice recognition (optional: used only when PYANNOTE_API_KEY is set in Vercel). A voice is remembered when
+-- the owner names a speaker: a voiceprint is a compact description of how someone sounds, made from a short
+-- sample of them alone. New recordings are matched against the voices remembered and named for the owner.
+create table if not exists public.voices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  voiceprint text not null,
+  source_recording_id uuid references public.recordings (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists voices_user_name on public.voices (user_id, lower(name));
+-- A recognition job waiting at pyannoteAI for a recording, and when it was sent.
+alter table public.recordings add column if not exists voice_job text;
+alter table public.recordings add column if not exists voice_job_at timestamptz;
 
 create table if not exists public.items (
   id uuid primary key default gen_random_uuid(),
@@ -180,6 +205,7 @@ alter table public.settings enable row level security;
 alter table public.llm_runs enable row level security;
 alter table public.selftest_runs enable row level security;
 alter table public.folders enable row level security;
+alter table public.voices enable row level security;
 
 do $$
 declare t text;
@@ -189,7 +215,7 @@ begin
     execute format(
       'create policy own_rows on public.%I for all to authenticated using (user_id = (select auth.uid()) and (select public.is_owner())) with check (user_id = (select auth.uid()) and (select public.is_owner()))', t);
   end loop;
-  foreach t in array array['utterances', 'llm_runs'] loop
+  foreach t in array array['utterances', 'llm_runs', 'voices'] loop
     execute format('drop policy if exists own_rows_read on public.%I', t);
     execute format(
       'create policy own_rows_read on public.%I for select to authenticated using (user_id = (select auth.uid()) and (select public.is_owner()))', t);
@@ -199,12 +225,20 @@ end $$;
 revoke all on all tables in schema public from anon;
 revoke all on schema private from anon, authenticated;
 
+-- Voices: the app may list them and forget one (Settings); only the server remembers a voice.
+revoke insert, update, delete on public.voices from authenticated;
+grant select, delete on public.voices to authenticated;
+drop policy if exists voices_forget on public.voices;
+create policy voices_forget on public.voices for delete to authenticated
+  using (user_id = (select auth.uid()) and (select public.is_owner()));
+
 -- The phone may set only these columns of a recording. Status, transcript ids, costs, dates and the
 -- rest are the server's: the background worker trusts them, so a client must not be able to change them.
 revoke insert, update on public.recordings from authenticated;
 grant insert (id, user_id, started_at, time_zone, duration_ms, storage_path, mime_type, bytes, part, folder_id)
   on public.recordings to authenticated;
-grant update (folder_id, deleted_at) on public.recordings to authenticated;
+-- The app may file, trash, rename and name the speakers of a recording; everything else is the worker's.
+grant update (folder_id, deleted_at, title, speaker_names) on public.recordings to authenticated;
 -- A new recording can only point at a file in the owner's own folder.
 drop policy if exists own_audio_path on public.recordings;
 create policy own_audio_path on public.recordings as restrictive for insert to authenticated
@@ -448,6 +482,8 @@ begin
      or exists (select 1 from public.recordings
                  where status in ('uploaded', 'transcribing', 'transcribed', 'extracting'))
      or exists (select 1 from public.recordings where deleted_at < now() - interval '30 days')
+     -- A voice recognition job waiting for its answer.
+     or exists (select 1 from public.recordings where voice_job is not null)
      or exists (select 1 from public.recordings
                  where status = 'ready' and storage_path is not null and audio_deleted_at is null
                    and ready_at < now() - interval '30 days')

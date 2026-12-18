@@ -601,3 +601,21 @@ test("a recording with sound in it never stops by itself, and the setting can be
   await expect(page.getByTestId("quiet-watch")).toHaveText("Stop when quiet is off (Settings)");
   await page.getByTestId("stop-button").click();
 });
+
+test("the app opens without signal, ready to record", async ({ page, context }) => {
+  await mockBackend(page);
+  await signIn(page);
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  // The service worker takes charge of the page, and keeps a copy of it as it loads.
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  // Opened from the kept copy: the Record screen and the microphone, though nothing can reach the network.
+  await expect(page.getByTestId("record-button")).toBeVisible({ timeout: 20_000 });
+  expect(await page.evaluate(() => fetch(`/manifest.webmanifest?offline-check=${Date.now()}`).then(() => "online", () => "offline"))).toBe("offline");
+  await context.setOffline(false);
+});

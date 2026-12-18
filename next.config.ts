@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 import { securityHeaders } from "./src/lib/security-headers";
 
 const nextConfig: NextConfig = {
+  // ffmpeg (used only to cut a voice sample for voice recognition) is a binary: kept out of the bundler and
+  // shipped with the one function that runs it.
+  serverExternalPackages: ["@ffmpeg-installer/ffmpeg"],
+  outputFileTracingIncludes: { "/api/voices": ["./node_modules/@ffmpeg-installer/linux-x64/**"] },
   async headers() {
     return [
       {

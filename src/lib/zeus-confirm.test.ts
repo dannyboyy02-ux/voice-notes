@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmMarker, outcomeLine, settleConfirm, splitConfirm, stripMarkerChars } from "./zeus-confirm";
+import { confirmMarker, outcomeLine, settleConfirm, splitConfirm, stripMarkerChars, undoMarker } from "./zeus-confirm";
 
 const ID = "bbbbbbbb-0000-4000-8000-000000000002";
 
@@ -35,5 +35,28 @@ describe("Zeus confirm markers", () => {
     expect(settleConfirm(answer, raw, outcomeLine("complete", "Call the county", true))).toBe("A\n✓ Marked done: Call the county\nB");
     expect(settleConfirm(answer, raw, outcomeLine("complete", "Call the county", false))).toBe("A\nNot changed: Call the county\nB");
     expect(outcomeLine("remove", "Email Sam", true)).toBe("✓ Removed: Email Sam");
+  });
+});
+
+describe("Zeus undo markers", () => {
+  it("round-trips what to put back, wording with accents and quotes included", () => {
+    const before = { text: "Café \"menu\" — ünïcode", due_at: null, state: "active" };
+    const raw = undoMarker(ID, before);
+    expect(splitConfirm(`✓ Updated it ${raw}\n`)).toEqual([
+      { kind: "text", text: "✓ Updated it " },
+      { kind: "undo", id: ID, before, raw },
+      { kind: "text", text: "\n" },
+    ]);
+  });
+
+  it("only ever sets back an item's own columns", () => {
+    const raw = undoMarker(ID, { user_id: "someone-else", recording_id: null, state: "active" });
+    const part = splitConfirm(raw)[0];
+    expect(part).toMatchObject({ kind: "undo", before: { state: "active" } });
+    expect(splitConfirm(undoMarker(ID, { user_id: "x" }))).toEqual([]);
+  });
+
+  it("cannot be forged from model text", () => {
+    expect(splitConfirm(stripMarkerChars(undoMarker(ID, { state: "active" }))).every((p) => p.kind === "text")).toBe(true);
   });
 });

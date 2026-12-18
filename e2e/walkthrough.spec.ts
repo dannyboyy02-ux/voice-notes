@@ -48,6 +48,7 @@ function seed() {
   return { recordings, items, utterances, folders: [] as Row[], settings: { model_mode: "auto", apple_reminders: true } as Row, searches: [] as Row[], oldSearch: false, offline: false, dropped: {} as Record<string, number>, zeusAsked: [] as Row[], actions: [] as Row[],
     zeusReply: "Two things are outstanding.\n\n1. Email Sam the property survey.\n2. Call the county about the permit, due tomorrow morning.\n\n✓ Added reminder: Call Sam (Fri 13 Nov, 3:00 PM)\n",
     itemPatches: [] as Row[],
+    voices: [] as Row[],
     // Plays a database set up before completion times existed: no done_at column.
     noDoneAt: false };
 }
@@ -60,6 +61,7 @@ async function mockBackend(page: Page) {
   await page.route("**/api/config", (r) => json(r, { supabaseUrl: SUPABASE, supabaseAnonKey: "anon-key", vapidPublicKey: null, missing: [] }));
   await page.route("**/api/sync", (r) => json(r, { ok: true, userId: USER_ID, missing: [], databaseReady: true }));
   await page.route("**/api/kick", (r) => json(r, { accepted: true }, 202));
+  await page.route("**/api/voices", (r) => { db.voices.push(r.request().postDataJSON() as Row); return json(r, { ok: true, enrolled: 0 }); });
   await page.route("**/api/recordings/*/action", (r) => {
     db.actions.push({ id: new URL(r.request().url()).pathname.split("/")[3], ...(r.request().postDataJSON() as Row) });
     return json(r, { ok: true });
@@ -100,8 +102,8 @@ async function mockBackend(page: Page) {
 
     if (url.pathname === "/rest/v1/recordings") {
       if (req.method() === "PATCH") {
-        // As in supabase/setup.sql, the phone may change only these two columns of a recording.
-        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at"].includes(c));
+        // As in supabase/setup.sql, the phone may change only these columns of a recording.
+        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at", "title", "speaker_names"].includes(c));
         if (bad.length) return json(route, { code: "42501", message: `permission denied for table recordings (${bad.join(", ")})` }, 403);
         const ids = inList("id") ?? [eq("id")];
         db.recordings = db.recordings.map((r) => (ids.includes(r.id as string) ? { ...r, ...(req.postDataJSON() as Row) } : r));
@@ -134,7 +136,12 @@ async function mockBackend(page: Page) {
       if (db.noDoneAt && ((q.get("select") ?? "").includes("done_at") || q.has("done_at") || (q.get("order") ?? "").includes("done_at"))) {
         return json(route, { code: "42703", message: "column items.done_at does not exist" }, 400);
       }
-      if (req.method() === "POST") { db.items.unshift({ id: `bbbbbbbb-0000-4000-8000-9${String(db.items.length).padStart(11, "0")}`, recording_id: null, due_at: null, said: null, quote: null, at_ms: null, needs_review: false, notified_at: null, apple_sent_at: null, created_at: new Date().toISOString(), ...(req.postDataJSON() as Row) }); return json(route, [], 201); }
+      if (req.method() === "POST") {
+        const made = { id: `bbbbbbbb-0000-4000-8000-9${String(db.items.length).padStart(11, "0")}`, recording_id: null, due_at: null, said: null, quote: null, at_ms: null, needs_review: false, notified_at: null, apple_sent_at: null, created_at: new Date().toISOString(), ...(req.postDataJSON() as Row) };
+        db.items.unshift(made);
+        // Like the database: the inserted row comes back when the app asks for it.
+        return json(route, wantsObject ? made : [made], 201);
+      }
       if (req.method() === "PATCH") {
         const ids = inList("id") ?? [eq("id")];
         const change = req.postDataJSON() as Row;
@@ -236,15 +243,58 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByText("Speaker B")).toBeVisible();
   await shot(page, "05a-note-transcript");
 
+  // The player is pinned above the transcript. Tapping a line plays from that moment; speed steps up.
+  await expect(page.getByTestId("player")).toBeVisible();
+  await page.getByTestId("line").filter({ hasText: "Remind me Thursday morning" }).click();
+  await expect(page.getByTestId("player-time")).toContainText("00:10:55 /");
+  await page.getByTestId("player-speed").click();
+  await expect(page.getByTestId("player-speed")).toHaveText("1.25×");
+
+  // Naming the speakers: the transcript shows the names from then on, and the name is saved on the conversation.
+  await page.getByTestId("name-speakers").click();
+  await expect(page.getByTestId("speaker-sheet")).toContainText("I'll send you the survey tonight.");
+  await page.getByLabel("Name for Speaker A").fill("Dan");
+  await page.getByLabel("Name for Speaker B").fill("  Sam  ");
+  await shot(page, "05c-naming");
+  await page.getByTestId("speaker-save").click();
+  await expect(page.getByTestId("speaker-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("line").first()).toContainText("Dan");
+  await expect(page.getByText("Speaker B")).toHaveCount(0);
+  expect(db.recordings.find((r) => r.id === REC.dock)!.speaker_names).toEqual({ A: "Dan", B: "Sam" });
+  await expect.poll(() => db.voices.at(-1)).toEqual({ recordingId: REC.dock, names: { A: "Dan", B: "Sam" } });
+  await shot(page, "05d-named");
+
+  // The title: tap to rename.
+  await page.getByTestId("note-title").click();
+  await page.getByTestId("title-input").fill("Dock repair with Sam");
+  await page.getByTestId("title-input").press("Enter");
+  await expect(page.getByTestId("note-title")).toHaveText("Dock repair with Sam");
+  expect(db.recordings.find((r) => r.id === REC.dock)!.title).toBe("Dock repair with Sam");
+  db.recordings.find((r) => r.id === REC.dock)!.title = "Call with Sam about the dock"; // later steps look for the original title
+  db.recordings.find((r) => r.id === REC.dock)!.speaker_names = null;
+  await page.reload();
+
   // Summary tab: the summary, its to-dos and reminders, the audio and what the reading cost
   await page.getByTestId("tab-summary").click();
   await expect(page.getByTestId("note-summary")).toContainText("Sam can repair the dock the week of the 16th.");
   await expect(page.getByTestId("transcript")).toHaveCount(0);
   await expect(page.getByText("Email Sam the property survey")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Play audio" })).toBeVisible();
+  await expect(page.getByTestId("player")).toBeVisible();
+
+  // A to-do: tap its wording to change it, or give it a date.
+  await page.getByTestId("item-edit").filter({ hasText: "Email Sam the property survey" }).click();
+  await page.getByLabel("What").fill("Email Sam the signed property survey");
+  await page.getByTestId("item-save").click();
+  await expect(page.getByTestId("item-editor")).toHaveCount(0);
+  await expect(page.getByText("Email Sam the signed property survey")).toBeVisible();
+  expect(db.itemPatches.at(-1)).toMatchObject({ text: "Email Sam the signed property survey" });
+  db.items.find((i) => i.text === "Email Sam the signed property survey")!.text = "Email Sam the property survey";
+  db.itemPatches = [];
+  await page.reload();
+  await page.getByTestId("tab-summary").click();
   // No model, token or cost line under the summary, and no back button at the top.
   await expect(page.getByText(/Read by|tokens in/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
   // Read by the best model already, so there is nothing to redo.
   await expect(page.getByTestId("redo")).toHaveCount(0);
   await shot(page, "05-note");
@@ -522,7 +572,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await shot(page, "17-folder");
   await page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" }).click();
   await expect(page.getByTestId("note-title")).toHaveText("Call with Sam about the dock");
-  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Folders" }).click();
   await page.getByTestId("folder").filter({ hasText: "Dock project" }).click();
   await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
@@ -697,6 +747,37 @@ test("Zeus asks before removing an item or marking it done, and names the item f
   await expect(cards).toHaveCount(0);
 });
 
+test("every change Zeus makes has an Undo, and an answer can be stopped", async ({ page }) => {
+  const db = await mockBackend(page);
+  const COUNTY = "bbbbbbbb-0000-4000-8000-000000000003";
+  const before = Buffer.from(JSON.stringify({ text: "Call the county about the permit" })).toString("base64url");
+  db.items = db.items.map((i) => (i.id === COUNTY ? { ...i, text: "Call the county planning office" } : i));
+  // What the server streams after Zeus rewords an item: the ✓ line and an Undo marker only the server can write.
+  db.zeusReply = `Reworded it.\n\n✓ Updated "Call the county about the permit": reworded \u27E6undo:${COUNTY}:${before}\u27E7\n`;
+  await page.goto("/zeus");
+  await page.getByLabel("Email").fill("daniel@example.com");
+  await page.getByLabel("Password").fill("pw");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Ask Zeus").fill("Reword the county call");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await expect(page.getByTestId("turn-assistant")).not.toContainText("undo:");
+  await page.getByTestId("zeus-undo").click();
+  await expect(page.getByTestId("turn-assistant")).toContainText("reworded · Undone");
+  await expect(page.getByTestId("zeus-undo")).toHaveCount(0);
+  expect(db.itemPatches).toEqual([{ ids: [COUNTY], text: "Call the county about the permit" }]);
+  expect(db.items.find((i) => i.id === COUNTY)?.text).toBe("Call the county about the permit");
+
+  // A slow answer: Stop ends it at once, keeps the chat, and the bar is ready for the next question.
+  await page.unroute("**/api/zeus");
+  await page.route("**/api/zeus", () => new Promise(() => {}));
+  await page.getByLabel("Ask Zeus").fill("Summarise everything");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByTestId("zeus-stop").click();
+  await expect(page.getByTestId("turn-assistant").last()).toContainText("(Stopped.)");
+  await expect(page.getByTestId("zeus-stop")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ask" })).toBeVisible();
+});
+
 test("before the setup script is run again, Done works as it used to", async ({ page }) => {
   const db = await mockBackend(page);
   db.noDoneAt = true;
@@ -802,11 +883,10 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(page.getByTestId("transcript")).toContainText("3 speakers");
   await shot(page, "21-merged-transcript");
 
-  // The audio, recording by recording.
-  await page.getByTestId("tab-summary").click();
-  await expect(page.getByTestId("merged-audio")).toHaveCount(2);
-  await page.getByTestId("merged-audio").nth(0).getByRole("button", { name: "Play" }).click();
-  await expect(page.getByTestId("merged-audio").nth(0).locator("audio")).toHaveAttribute("src", /#t=\d+\.\d,\d+\.\d$/);
+  // One player for the whole merged conversation: a line from the second recording plays at its place on the joined timeline.
+  await expect(page.getByTestId("player")).toBeVisible();
+  await page.getByTestId("line").filter({ hasText: "Fuel is the line that moved most" }).click();
+  await expect(page.getByTestId("player-time")).toContainText("00:18:06 /");
 
   // The to-dos came across, with their place in the merged timeline.
   const survey = db.items.find((i) => i.recording_id === "dddddddd-0000-4000-8000-000000000001" && i.text === "Email Sam the property survey");

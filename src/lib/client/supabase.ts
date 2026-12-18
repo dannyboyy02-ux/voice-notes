@@ -3,9 +3,25 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export type PublicConfig = { supabaseUrl: string | null; supabaseAnonKey: string | null; vapidPublicKey: string | null; missing: string[] };
 
+const CONFIG_KEY = "voice-notes-config";
 let configPromise: Promise<PublicConfig> | null = null;
+/**
+ * The public settings (database address and publishable key). Kept on the phone after the first load, so the
+ * app still opens, records and lists what is on the phone without a connection.
+ */
 export function getConfig(): Promise<PublicConfig> {
-  configPromise ??= fetch("/api/config", { cache: "no-store" }).then((r) => r.json() as Promise<PublicConfig>);
+  configPromise ??= fetch("/api/config", { cache: "no-store" })
+    .then((r) => r.json() as Promise<PublicConfig>)
+    .then((cfg) => {
+      try { if (cfg.supabaseUrl && cfg.supabaseAnonKey) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch { /* not kept this time */ }
+      return cfg;
+    })
+    .catch((e) => {
+      let kept: PublicConfig | null = null;
+      try { kept = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null") as PublicConfig | null; } catch { kept = null; }
+      if (kept?.supabaseUrl) return kept;
+      throw e;
+    });
   configPromise.catch(() => (configPromise = null));
   return configPromise;
 }

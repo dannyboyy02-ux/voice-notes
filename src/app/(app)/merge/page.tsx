@@ -11,7 +11,7 @@ import { MAX_MERGE, type AudioPiece, type PlanSegment } from "@/lib/merge";
 type Candidate = { id: string; title: string | null; started_at: string; duration_ms: number | null };
 type Preview = {
   order: string[]; segments: PlanSegment[]; pieces: AudioPiece[]; warnings: string[];
-  duration_ms: number; speakers: number; lines: number; databaseReady: boolean;
+  duration_ms: number; speakers: number; lines: number; databaseReady: boolean; names?: Record<string, Record<string, string>>;
 };
 
 const nameOf = (r: { title: string | null }) => r.title ?? "Untitled recording";
@@ -169,7 +169,7 @@ function Merge() {
                   return (
                     <div key={p.label} data-testid="merge-speaker">
                       <div className="spread">
-                        <span>Speaker {p.label} here</span>
+                        <span>{plan!.names?.[s.id]?.[p.label] ?? `Speaker ${p.label}`} here</span>
                         <select className="select" value={chosen} disabled={busy} onChange={(e) => match(s.id, p.label, e.target.value)} aria-label={`Speaker ${p.label} in ${nameOf(s)}`}>
                           <option value="">{chosen ? "Someone new" : `Someone new (${p.as})`}</option>
                           {earlier.map((a) => <option key={a} value={a}>Same as Speaker {a}</option>)}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "./AppShell";
 import Bolt from "./Bolt";
 import SwipeToDelete from "./SwipeToDelete";
@@ -35,6 +35,7 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<SavedChat[] | null>(null);
+  const stopper = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!noteId || title) return;
@@ -57,12 +58,15 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
     setDraft("");
     setBusy(true);
     let answer = "";
+    const stop = new AbortController();
+    stopper.current = stop;
     const show = (content: string) => { answer = content; setTurns([...asked, { role: "assistant", content }]); };
     try {
       const res = await fetch("/api/zeus", {
         method: "POST",
         headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
         body: JSON.stringify({ recordingId: noteId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, messages: asked }),
+        signal: stop.signal,
       });
       if (!res.ok || !res.body) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -80,8 +84,11 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
         if (!got.trim()) show(`(${ASSISTANT_NAME} returned an empty answer. Try again.)`);
       }
     } catch {
-      show(`(${ASSISTANT_NAME} could not be reached. Check your connection and try again.)`);
+      // Stopped by the owner: keep what had arrived. Anything else is a lost connection.
+      if (stop.signal.aborted) show(`${answer.trimEnd()}${answer.trim() ? "\n\n" : ""}(Stopped.)`);
+      else show(`(${ASSISTANT_NAME} could not be reached. Check your connection and try again.)`);
     }
+    stopper.current = null;
     // Zeus may have changed to-dos, so the overdue count is checked again.
     refreshOverdue();
     saveChat({
@@ -172,7 +179,9 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
 
       <form className="row chat-bar" onSubmit={(e) => { e.preventDefault(); void ask(draft); }} data-testid="chat-bar">
         <input className="input" placeholder={noteId ? GUIDE_ONE : GUIDE_ALL} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`Ask ${ASSISTANT_NAME}`} />
-        <button className="btn" disabled={busy || !draft.trim()}>{busy ? "…" : "Ask"}</button>
+        {busy
+          ? <button type="button" className="btn secondary" onClick={() => stopper.current?.abort()} data-testid="zeus-stop">Stop</button>
+          : <button className="btn" disabled={!draft.trim()}>Ask</button>}
       </form>
     </div>
   );

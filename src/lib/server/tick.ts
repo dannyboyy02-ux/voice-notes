@@ -2,12 +2,15 @@ import "server-only";
 import { recordingAnchor } from "../dates";
 import { buildItemRows, onlyNewItems } from "../items";
 import { readPieces, withHeadings } from "../merge";
+import { readNames } from "../speakers";
+import { checkRecognition, startRecognition } from "./voices";
 import { llmCostUsd, pickModel, shouldEscalate, sttCostUsd, BEST_MODEL, type ModelId, type ModelMode } from "../models";
 import { onStepFailure, onStepSuccess, type WorkStep } from "../pipeline/steps";
 import { adminDb, AUDIO_BUCKET } from "./db";
 import { runExtraction, type ExtractOutput } from "./extract";
 import { sendPush } from "./push";
-import { deleteTranscript, getTranscript, submitTranscript } from "./stt";
+import { deleteTranscript, getTranscript, keytermsFrom, submitTranscript } from "./stt";
+import { appUrl } from "./env";
 import { hasTrash } from "./trash";
 
 type Rec = {
@@ -17,6 +20,7 @@ type Rec = {
   deleted_at?: string | null;
   /** The audio pieces of a merged conversation (newer supabase/setup.sql). */
   merged_from?: unknown;
+  speaker_names?: unknown;
 };
 
 export type TickReport = {
@@ -51,6 +55,21 @@ async function fail(rec: Rec, step: WorkStep, error: string) {
 }
 
 /** uploaded > transcribing: hand the speech service a short-lived link. Safe to repeat. */
+/** Names of people the owner talks with (remembered voices, speakers named before), to help the speech service spell them. */
+async function knownNames(userId: string): Promise<string[]> {
+  const db = adminDb();
+  const [voices, named] = await Promise.all([
+    db.from("voices").select("name").eq("user_id", userId).limit(100),
+    db.from("recordings").select("speaker_names").eq("user_id", userId).not("speaker_names", "is", null).order("started_at", { ascending: false }).limit(200),
+  ]);
+  // Either table may not exist on an older database: then there is simply nothing to add.
+  const names = [
+    ...((voices.error ? [] : voices.data ?? []) as { name: string }[]).map((v) => v.name),
+    ...((named.error ? [] : named.data ?? []) as { speaker_names: unknown }[]).flatMap((r) => Object.values(readNames(r.speaker_names))),
+  ];
+  return keytermsFrom(names);
+}
+
 async function startTranscription(rec: Rec): Promise<string> {
   const db = adminDb();
   if (rec.aai_transcript_id) return "already submitted";
@@ -59,7 +78,9 @@ async function startTranscription(rec: Rec): Promise<string> {
   if (!inOwnFolder(rec)) throw new Error("The audio file does not belong to this recording.");
   const signed = await db.storage.from(AUDIO_BUCKET).createSignedUrl(rec.storage_path, SIGNED_URL_SECONDS);
   if (signed.error || !signed.data) throw new Error(`Could not sign the audio link: ${signed.error?.message}`);
-  const id = await submitTranscript(signed.data.signedUrl);
+  let hook: string | undefined;
+  try { hook = `${appUrl()}/api/stt-hook`; } catch { hook = undefined; }
+  const id = await submitTranscript(signed.data.signedUrl, await knownNames(rec.user_id), hook);
   const { error } = await db.from("recordings").update({ aai_transcript_id: id, locked_until: null }).eq("id", rec.id).eq("status", "transcribing");
   if (error) throw new Error(error.message);
   return "submitted";
@@ -94,6 +115,8 @@ async function pollTranscription(rec: Rec): Promise<string> {
     stt_cost_usd: sttCostUsd(durationMs),
   }).eq("id", rec.id).eq("status", "transcribing");
   if (error) throw new Error(error.message);
+  // Voice recognition (when set up) starts now, alongside the summary: names arrive when it answers.
+  await startRecognition(rec).catch((e) => console.warn("voice recognition", msg(e)));
   // The transcript is saved here now, so the speech service's copy is deleted. If that fails, the id is
   // kept and a later pass (step 7) tries again.
   const jobId = rec.aai_transcript_id!;
@@ -111,13 +134,15 @@ async function extract(rec: Rec): Promise<string> {
   const db = adminDb();
   // A merged conversation's lines say which recording they came from, so Claude sees where each one begins.
   const pieces = readPieces(rec.merged_from);
+  const names = readNames(rec.speaker_names);
   const [{ data: rawLines, error: e1 }, { data: settings }] = await Promise.all([
     db.from("utterances").select(pieces ? "speaker, start_ms, text, segment" : "speaker, start_ms, text").eq("recording_id", rec.id).order("idx"),
     db.from("settings").select("model_mode").eq("user_id", rec.user_id).maybeSingle(),
   ]);
   if (e1) throw new Error(e1.message);
   const lines = withHeadings((rawLines ?? []) as unknown as { speaker: string; start_ms: number; text: string; segment?: number }[], pieces, (iso) => recordingAnchor(iso, rec.time_zone))
-    .map(({ speaker, start_ms, text, heading }) => ({ speaker, start_ms, text, ...(heading ? { heading } : {}) }));
+    // Named speakers are given to Claude by name, so the summary says "Sam" rather than "Speaker B".
+    .map(({ speaker, start_ms, text, heading }) => ({ speaker: names[speaker] ?? speaker, start_ms, text, ...(heading ? { heading } : {}) }));
   const mode: ModelMode = rec.model_override === "best" ? "best" : ((settings?.model_mode as ModelMode) ?? "auto");
   const minutes = (rec.duration_ms ?? 0) / 60000;
   const speakers = rec.speakers ?? new Set((lines ?? []).map((l) => l.speaker)).size;
@@ -165,7 +190,8 @@ async function extract(rec: Rec): Promise<string> {
   const { data: prev } = await db.from("recordings").select("llm_cost_usd, input_tokens, output_tokens, ready_at").eq("id", rec.id).single();
   const { error } = await db.from("recordings").update({
     ...onStepSuccess("extracting"),
-    title: out.result.title, summary: out.result.summary, confidence: out.result.confidence,
+    // A title the owner gave (or one already written) is kept; a redo refreshes the summary and items only.
+    title: rec.title ?? out.result.title, summary: out.result.summary, confidence: out.result.confidence,
     model_used: out.modelUsed, model_override: null,
     input_tokens: (prev?.input_tokens ?? 0) + runs.reduce((n, r) => n + r.out.inputTokens, 0),
     output_tokens: (prev?.output_tokens ?? 0) + runs.reduce((n, r) => n + r.out.outputTokens, 0),
@@ -257,6 +283,19 @@ export async function runTick(budgetMs = 60_000): Promise<TickReport> {
       }
     }
   } catch (e) { report.errors.push(`poll: ${msg(e)}`); }
+
+  // 3b. Voice recognition answers: name the speakers it recognised. Skipped quietly on a database without voices.
+  try {
+    let q = db.from("recordings").select("id, user_id, voice_job, voice_job_at").not("voice_job", "is", null).limit(5);
+    if (owner) q = q.eq("user_id", owner);
+    const { data: waiting, error } = await q;
+    if (!error) {
+      for (const rec of (waiting ?? []) as { id: string; user_id: string; voice_job: string; voice_job_at: string | null }[]) {
+        try { report.polled.push({ id: rec.id, result: await checkRecognition(rec) }); }
+        catch (e) { report.errors.push(`voices: ${msg(e).slice(0, 200)}`); }
+      }
+    }
+  } catch (e) { report.errors.push(`voices: ${msg(e)}`); }
 
   // 4. Claim and run steps, one recording at a time, until none are left or time is short.
   while (Date.now() - started < budgetMs && report.steps.length < 10) {
