@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useLive } from "@/lib/client/use-live";
 import { useApp } from "@/components/AppShell";
 import { useRecorder } from "@/components/RecorderProvider";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
@@ -30,11 +31,7 @@ export default function RecordPage() {
 
   // While something is processing, refresh its status.
   const busy = recent.some((r) => r.status !== "ready" && r.status !== "failed");
-  useEffect(() => {
-    if (!busy) return;
-    const t = setInterval(refresh, 3000);
-    return () => clearInterval(t);
-  }, [busy, refresh]);
+  useLive(refresh, busy ? 3000 : null);
 
   const recover = async (s: LocalSession) => {
     await patchSession(s.id, { state: "stopped", durationMs: Math.max(0, s.lastChunkAt - new Date(s.startedAt).getTime()), note: "Recovered after the app closed while recording." });

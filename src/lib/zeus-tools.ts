@@ -2,7 +2,8 @@ import { z } from "zod";
 
 /** What Zeus may do to to-dos and reminders. Kept free of server imports so it can be tested. */
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "not an item id");
-const text = z.string().trim().min(1).max(300);
+// No confirm-card brackets: an item's wording is shown in Zeus's answer, where they would fake a button.
+const text = z.string().trim().min(1).max(300).refine((t) => !/[⟦⟧]/.test(t), "must not contain ⟦ or ⟧");
 const dueLocal = z.string().trim().min(1).max(40).nullable();
 
 export const AddItemInput = z.object({ type: z.enum(["todo", "reminder"]), text, due_local: dueLocal.optional() }).strict();

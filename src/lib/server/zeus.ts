@@ -5,7 +5,7 @@ import { isValidTimeZone, recordingAnchor, resolveDue } from "../dates";
 import { readPieces, withHeadings } from "../merge";
 import { ASSISTANT_NAME, CHAT_MODEL } from "../models";
 import { confirmMarker, stripMarkerChars, WAITING_FOR_OWNER, type ConfirmAction } from "../zeus-confirm";
-import { formatLooseItems, formatRecording, searchTerms, type CtxItem, type CtxLine, type CtxRecording } from "../zeus-context";
+import { formatLooseItems, formatMatches, formatRecording, searchTerms, type CtxItem, type CtxLine, type CtxRecording, type ZeusContext } from "../zeus-context";
 import { TOOL_INPUTS, ZEUS_TOOLS, type ToolName } from "../zeus-tools";
 import { adminDb } from "./db";
 import { hasTrash } from "./trash";
@@ -28,7 +28,7 @@ const COLS_REC = "id, title, summary, started_at, time_zone, duration_ms";
 const COLS_ITEM = "id, recording_id, type, text, due_at, state, said";
 
 /** Gathers what Zeus should read: one whole recording, or an overview of recent ones plus transcript lines matching the question. */
-export async function buildContext(userId: string, recordingId: string | null, question: string, timeZone = "UTC"): Promise<string> {
+export async function buildContext(userId: string, recordingId: string | null, question: string, timeZone = "UTC"): Promise<ZeusContext> {
   const db = adminDb();
   if (recordingId) {
     const [{ data: rec }, { data: lines }, { data: items }] = await Promise.all([
@@ -55,21 +55,28 @@ export async function buildContext(userId: string, recordingId: string | null, q
   let recent = db.from("recordings").select(COLS_REC).eq("user_id", userId).eq("is_test", false).eq("status", "ready");
   // Recordings in Trash are not shown to Zeus.
   if (await hasTrash()) recent = recent.is("deleted_at", null);
-  const [{ data: recs }, { data: items }, hits] = await Promise.all([
+  const [{ data: recs }, { data: open }, { data: done }, hits] = await Promise.all([
     recent.order("started_at", { ascending: false }).limit(40),
-    db.from("items").select(COLS_ITEM).eq("user_id", userId).eq("is_test", false).neq("state", "dismissed").order("created_at", { ascending: false }).limit(300),
+    // Open items first and in full (Zeus must be able to see, and so change, every one still to do), then the
+    // most recently completed for context; a long history of done items no longer pushes open ones out.
+    db.from("items").select(COLS_ITEM).eq("user_id", userId).eq("is_test", false).in("state", ["active", "suggested"]).order("created_at", { ascending: false }).limit(500),
+    db.from("items").select(COLS_ITEM).eq("user_id", userId).eq("is_test", false).eq("state", "done").order("created_at", { ascending: false }).limit(60),
     terms
       ? db.from("utterances").select("recording_id, speaker, start_ms, text").eq("user_id", userId).textSearch("fts", terms, { type: "websearch", config: "english" }).limit(60)
       : Promise.resolve({ data: [] as CtxLine[] }),
   ]);
   const list = (recs ?? []) as CtxRecording[];
-  const all = (items ?? []) as CtxItem[];
+  const all = [...(open ?? []), ...(done ?? [])] as CtxItem[];
   const loose = formatLooseItems(all, timeZone);
   if (!list.length) return `The owner has no finished recordings yet.${loose ? `\n\n${loose}` : ""}`;
   const known = new Set(list.map((r) => r.id));
   const lines = ((hits.data ?? []) as CtxLine[]).filter((l) => known.has(l.recording_id));
-  const body = list.map((r) => formatRecording(r, all, lines, false)).join("\n\n");
-  return `The owner is asking across their recordings. Below are the ${list.length} most recent, newest first, each with its summary and items. Full transcripts are not included; only transcript lines that match the latest question are shown.\n\n${body}${loose ? `\n\n${loose}` : ""}`;
+  // The overview carries no question-specific lines, so it is the same for every question in a chat and the API's cache can reuse it.
+  const body = list.map((r) => formatRecording(r, all, [], false)).join("\n\n");
+  return {
+    cached: `The owner is asking across their recordings. Below are the ${list.length} most recent, newest first, each with its summary and items. Full transcripts are not included; transcript lines that match the latest question are given separately after this overview.\n\n${body}${loose ? `\n\n${loose}` : ""}`,
+    fresh: formatMatches(list, lines),
+  };
 }
 
 /** confirm: a change the owner must approve with a tap; the server does not make it. */
@@ -175,7 +182,7 @@ type BetaToolResultBlockParam = Anthropic.Beta.BetaToolResultBlockParam;
  * a "done" is written as a confirm marker instead, and the chat asks the owner before anything changes.
  */
 export function streamAnswer(
-  context: string,
+  context: ZeusContext,
   turns: ChatTurn[],
   opts: { userId: string; timeZone: string; recordingId: string | null; allowChanges: boolean },
 ): ReadableStream<Uint8Array> {
@@ -195,7 +202,9 @@ export function streamAnswer(
             system: [
               { type: "text", text: RULES },
               // The recordings stay the same across a conversation, so this prefix is cached.
-              { type: "text", text: context, cache_control: { type: "ephemeral" } },
+              { type: "text", text: typeof context === "string" ? context : context.cached, cache_control: { type: "ephemeral" } },
+              // Lines matching the latest question come after the cached prefix, so a new question does not undo the cache.
+              ...(typeof context === "string" ? [] : [{ type: "text" as const, text: context.fresh }]),
               { type: "text", text: `Current time: ${now.toFormat("cccc, d LLLL yyyy, HH:mm")} (${timeZone}).` },
             ],
             messages,
@@ -232,7 +241,8 @@ export function streamAnswer(
           const results: BetaToolResultBlockParam[] = [];
           for (const call of calls) {
             const out = await runTool(opts.userId, timeZone, opts.recordingId, call.name, call.input);
-            if (out.note) say(`\n✓ ${out.note}\n`);
+            // The note repeats item wording (from the model or the database), so it cannot carry a confirm marker either.
+            if (out.note) say(`\n✓ ${stripMarkerChars(out.note)}\n`);
             if (out.confirm) say(`\n${confirmMarker(out.confirm.action, out.confirm.id)}\n`);
             results.push({ type: "tool_result", tool_use_id: call.id, content: out.content, is_error: out.isError });
           }

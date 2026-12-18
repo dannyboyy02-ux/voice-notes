@@ -1,5 +1,4 @@
 "use client";
-import * as tus from "tus-js-client";
 import { accessToken, api, getConfig, getSupabase } from "../client/supabase";
 import { extensionFor } from "./mime";
 import { deleteSession, getSession, joinChunks, patchSession, type LocalSession } from "./store";
@@ -22,7 +21,8 @@ export async function uploadSession(id: string, onProgress: (fraction: number) =
   if (s.state === "recording") throw new Error("Still recording");
   await patchSession(id, { state: "uploading" });
   try {
-    const [cfg, token, file] = await Promise.all([getConfig(), accessToken(), joinChunks(id, s.mimeType)]);
+    // The upload library is loaded only when something is uploaded, so it is not part of every screen.
+    const [cfg, token, file, tus] = await Promise.all([getConfig(), accessToken(), joinChunks(id, s.mimeType), import("tus-js-client")]);
     if (!file.size) throw new Error("This recording is empty.");
     const path = storagePath(s);
 

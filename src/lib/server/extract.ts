@@ -32,7 +32,9 @@ export function buildUserMessage(input: Omit<ExtractInput, "model">): string {
 }
 
 let client: Anthropic | null = null;
-const anthropic = () => (client ??= new Anthropic());
+// A request that has not answered in 2.5 minutes is given up (and retried by the worker) rather than being cut off
+// by the function's 5-minute limit, which would leave the recording stuck in "extracting" for a while.
+const anthropic = () => (client ??= new Anthropic({ timeout: 150_000, maxRetries: 0 }));
 
 /** One structured-output call. No tools: the model can only return the fixed shape. */
 export async function runExtraction(input: ExtractInput): Promise<ExtractOutput> {

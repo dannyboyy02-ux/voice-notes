@@ -334,6 +334,15 @@ test("walk through every screen with realistic data", async ({ page }) => {
   expect(banner.x + banner.width).toBeLessThanOrEqual(390);
   await shot(page, "06b-note-key-refused");
 
+  // When the list cannot load (offline, say), Home says so instead of claiming there are no conversations.
+  db.offline = true;
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page.getByTestId("load-problem")).toContainText("Could not load your conversations", { timeout: 20_000 });
+  db.offline = false;
+  await page.getByTestId("load-problem").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("load-problem")).toHaveCount(0);
+  await expect(page.getByTestId("note").first()).toBeVisible();
+
   // The earlier search was kept, and is offered again the next time search is opened
   await page.getByRole("link", { name: "Home" }).click();
   await page.getByRole("button", { name: "Search" }).click();

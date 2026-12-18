@@ -154,8 +154,8 @@ async function extract(rec: Rec): Promise<string> {
   // dismissed them, here or through Zeus. Only suggestions nobody has acted on are replaced, and only
   // genuinely new tasks are added, so a repeat or a redo never loses work and never doubles an item.
   await db.from("items").delete().eq("recording_id", rec.id).eq("state", "suggested").is("notified_at", null).is("apple_sent_at", null);
-  const { data: kept } = await db.from("items").select("text").eq("recording_id", rec.id);
-  const rows = onlyNewItems(buildItemRows(out.result, rec), (kept ?? []).map((k) => k.text));
+  const { data: kept } = await db.from("items").select("text, type, due_at, said").eq("recording_id", rec.id);
+  const rows = onlyNewItems(buildItemRows(out.result, rec), kept ?? []);
   if (rows.length) {
     const { error } = await db.from("items").insert(rows);
     if (error) throw new Error(error.message);
@@ -190,7 +190,12 @@ async function extract(rec: Rec): Promise<string> {
  * One pass of the worker. Called by the database scheduler each minute while work is waiting.
  * Every part is claimed atomically in the database, so overlapping ticks never do a step twice.
  */
-export async function runTick(budgetMs = 240_000): Promise<TickReport> {
+/**
+ * `budgetMs` is how long new steps may still be started, not how long the pass may run: a step that starts near
+ * the end still has to finish inside the function's time limit (5 minutes). A long extraction on the best model
+ * can take a few minutes, so new steps stop being claimed well before then.
+ */
+export async function runTick(budgetMs = 60_000): Promise<TickReport> {
   const db = adminDb();
   const started = Date.now();
   const owner = process.env.OWNER_USER_ID?.trim() || null;
@@ -349,11 +354,12 @@ export async function runTick(budgetMs = 240_000): Promise<TickReport> {
  * The fast path: runs worker passes a few seconds apart until nothing of this owner's is in flight.
  * Used right after an upload so a short memo does not wait for the scheduler's next minute.
  */
-export async function runUntilIdle(userId: string, limitMs = 90_000, passMs = 3000): Promise<number> {
+export async function runUntilIdle(userId: string, limitMs = 60_000, passMs = 3000): Promise<number> {
   const started = Date.now();
   let passes = 0;
   while (Date.now() - started < limitMs) {
-    const report = await runTick(60_000);
+    // Short claim windows, so the last step started still finishes inside the 5-minute limit.
+    const report = await runTick(20_000);
     passes++;
     if (report.errors.length) console.warn("fast path", JSON.stringify(report.errors));
     // A failed step is retried by the scheduler a minute later. Retrying here every few seconds would

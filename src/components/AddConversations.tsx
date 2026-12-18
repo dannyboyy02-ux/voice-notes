@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { duration } from "@/lib/format";
 import type { Folder } from "@/lib/types";
+import { useEscape } from "@/lib/client/use-escape";
 import { useApp } from "./AppShell";
 
 type Row = { id: string; title: string | null; started_at: string; duration_ms: number | null; folder_id: string | null };
@@ -15,6 +16,7 @@ const dateLabel = (iso: string) => new Date(iso).toLocaleString([], { weekday: "
  */
 export default function AddConversations({ folder, onClose, onAdded }: { folder: Folder; onClose: () => void; onAdded: () => void | Promise<void> }) {
   const { db, trash } = useApp();
+  useEscape(onClose);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<string[]>([]);

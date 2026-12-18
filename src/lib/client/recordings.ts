@@ -1,5 +1,6 @@
 "use client";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { api } from "./supabase";
 
 type Rec = { id: string; storage_path: string | null };
 
@@ -22,6 +23,8 @@ export async function restoreRecording(db: SupabaseClient, id: string): Promise<
 
 /** Erases a recording for good: its audio file, then its row. Its transcript and items go with the row. */
 export async function eraseRecording(db: SupabaseClient, rec: Rec): Promise<string | null> {
+  // The server deletes the speech service's copy of the transcript first (best effort: an erase is never blocked by it).
+  await api(`/api/recordings/${rec.id}/action`, { action: "forget" }).catch(() => {});
   if (rec.storage_path) {
     // If the audio cannot be removed, stop: deleting the row anyway would leave a file nothing points to.
     const gone = await db.storage.from("audio").remove([rec.storage_path]);

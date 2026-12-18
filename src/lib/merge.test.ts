@@ -122,6 +122,21 @@ describe("planMerge: the seam between part 1 and part 2 of one long recording", 
   });
 });
 
+describe("planMerge: a short line right after the seam between parts", () => {
+  it("is kept: part 1 never had it", () => {
+    const p1 = src("p1", "2026-11-18T09:00:00Z", [
+      { speaker: "A", text: "So the budget for next year is going to be", start_ms: 0, end_ms: 4000 },
+    ]);
+    const shift = p1.duration_ms! - 400; // part 2 began 0.4 s before part 1 stopped
+    const p2 = src("p2", at("2026-11-18T09:00:00Z", shift), [
+      { speaker: "A", text: "forty thousand.", start_ms: 0, end_ms: 1000 },
+      { speaker: "B", text: "That works for me.", start_ms: 1500, end_ms: 3500 },
+    ]);
+    const plan = planMerge([p1, p2]);
+    expect(texts(plan.lines)).toEqual(["So the budget for next year is going to be", "forty thousand.", "That works for me."]);
+  });
+});
+
 describe("planMerge: the same meeting recorded twice", () => {
   // One recording (an export from another app) covers the start to two thirds; the phone covers from a third to the end.
   const full = say(MEETING);
@@ -226,6 +241,13 @@ describe("mergeItems", () => {
       item("3", "b", "Order two pallet jacks", "suggested"),
     ], plan);
     expect(out.map((i) => i.id).sort()).toEqual(["2", "3"]);
+  });
+
+  it("keeps two reminders of one recording at different times, and two of the same recording even if worded alike", () => {
+    const r = (id: string, rec: string, due: string) => ({ id, recording_id: rec, type: "reminder" as const, text: "Take medicine", at_ms: null, state: "active" as const, due_at: due });
+    const out = mergeItems([r("1", "a", "2026-12-19T13:00:00Z"), r("2", "a", "2026-12-20T01:00:00Z"), r("3", "b", "2026-12-19T13:00:00Z")], plan);
+    // 1 and 2 differ in time; 3 is the same reminder as 1, found again in the second recording.
+    expect(out.map((i) => i.id).sort()).toEqual(["1", "2"]);
   });
 
   it("ignores items of recordings that are not in the merge", () => {

@@ -66,15 +66,43 @@ export function sameTask(a: string, b: string): boolean {
   return shared / Math.min(x.size, y.size) >= 0.8 && shared / (x.size + y.size - shared) >= 0.5;
 }
 
+/** Two texts with exactly the same words once filler is set aside ("Book the inspector", "Book inspector"). */
+function sameWords(a: string, b: string): boolean {
+  const x = words(a);
+  const y = words(b);
+  if (x.size !== y.size) return false;
+  for (const w of x) if (!y.has(w)) return false;
+  return x.size > 0 || a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+export type ItemLike = { text: string; type?: string | null; due_at?: string | null; said?: string | null };
+const dueKey = (d: string | null | undefined) => (d ? Date.parse(d) : null);
+const saidKey = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+
+/**
+ * Whether two items are the same task. The wording must match (closely, or exactly with `exact`), and so must
+ * the time: "Take medicine" at 8 am and "Take medicine" at 8 pm are two reminders. An item whose time the owner
+ * changed still counts as the one that was said, because the spoken words it came from are the same.
+ */
+export function sameItem(a: ItemLike, b: ItemLike, exact = false): boolean {
+  if (a.type && b.type && a.type !== b.type) return false;
+  const sameTime = dueKey(a.due_at) === dueKey(b.due_at) || (saidKey(a.said) !== "" && saidKey(a.said) === saidKey(b.said));
+  if (!sameTime) return false;
+  return exact ? sameWords(a.text, b.text) : sameTask(a.text, b.text);
+}
+
 /**
  * On a repeat or a redo, the items already on a recording are kept: the owner may have edited,
  * dated, completed or dismissed them. Only genuinely new tasks from the fresh run are added.
+ * Within one run, only items with exactly the same words and time are treated as one: two tasks that differ
+ * by a name ("send the contract to Acme legal" and "… to Beta legal") are both kept.
  */
-export function onlyNewItems<T extends { text: string }>(fresh: T[], existingTexts: string[]): T[] {
+export function onlyNewItems<T extends ItemLike>(fresh: T[], existing: (ItemLike | string)[]): T[] {
+  const have = existing.map((e) => (typeof e === "string" ? { text: e } : e));
   const kept: T[] = [];
   for (const row of fresh) {
-    if (existingTexts.some((t) => sameTask(t, row.text))) continue;
-    if (kept.some((k) => sameTask(k.text, row.text))) continue;
+    if (have.some((h) => sameItem(h, row))) continue;
+    if (kept.some((k) => sameItem(k, row, true))) continue;
     kept.push(row);
   }
   return kept;

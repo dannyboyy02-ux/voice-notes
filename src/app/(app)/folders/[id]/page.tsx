@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useLive } from "@/lib/client/use-live";
 import AddConversations from "@/components/AddConversations";
 import { useApp } from "@/components/AppShell";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
@@ -10,6 +11,7 @@ import { BackIcon, ImportIcon, MoreIcon, SearchIcon } from "@/components/icons";
 import ImportButton from "@/components/ImportButton";
 import { useRecorder } from "@/components/RecorderProvider";
 import SearchScreen from "@/components/SearchScreen";
+import { useEscape } from "@/lib/client/use-escape";
 import type { Folder } from "@/lib/types";
 
 /**
@@ -27,6 +29,7 @@ export default function FolderPage() {
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const [panel, setPanel] = useState<"menu" | "add" | "search" | null>(null);
+  useEscape(useCallback(() => setPanel(null), []));
 
   const load = useCallback(async () => {
     let q = db.from("recordings").select(`${CONVERSATION_COLUMNS}, folder_id`).eq("is_test", false).eq("folder_id", id);
@@ -47,11 +50,7 @@ export default function FolderPage() {
 
   // While something here is still being transcribed, keep its status fresh.
   const busy = rows.some((r) => r.status !== "ready" && r.status !== "failed");
-  useEffect(() => {
-    if (!busy) return;
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [busy, load]);
+  useLive(load, busy ? 3000 : null);
 
   const back = <Link className="icon-btn" href="/folders" aria-label="Back to folders" data-testid="back"><BackIcon /></Link>;
   if (folder === undefined) return <p className="muted">Loading…</p>;

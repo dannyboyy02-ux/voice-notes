@@ -299,6 +299,24 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
   expect(mock.rows).toHaveLength(1);
   expect(mock.rows[0].deleted_at).toBeTruthy();
 
+  // Deleting says so, with Undo straight back out of Trash.
+  await expect(page.getByTestId("toast")).toContainText("Moved to Trash");
+  await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("recent")).toHaveCount(1);
+  expect(mock.rows[0].deleted_at).toBeNull();
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  // Delete again, and this time leave it in Trash.
+  {
+    const again = (await row.boundingBox())!;
+    await page.mouse.move(again.x + again.width - 40, again.y + again.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(again.x + again.width - 200, again.y + again.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: /^Delete / }).click();
+    await expect(page.getByTestId("recent")).toHaveCount(0);
+    expect(mock.rows[0].deleted_at).toBeTruthy();
+  }
+
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByTestId("account-email")).toHaveText("me@example.com");
   await expect(page.getByTestId("trash-link")).toContainText("1 recording");

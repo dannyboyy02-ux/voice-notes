@@ -162,7 +162,7 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
       {turns.map((t, i) => (
         <div key={i} className="card" style={t.role === "user" ? { background: "var(--accent-soft)", marginLeft: 32 } : { marginRight: 16 }} data-testid={`turn-${t.role}`}>
           <div className="label">{t.role === "user" ? "You" : ASSISTANT_NAME}</div>
-          <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} aria-live={t.role === "assistant" && i === turns.length - 1 ? "polite" : undefined}>
             {!t.content ? (busy && i === turns.length - 1 ? "Thinking…" : "")
               : t.role === "assistant" ? <ZeusAnswer content={t.content} disabled={busy} onSettle={(raw, outcome) => settle(i, raw, outcome)} />
                 : t.content}

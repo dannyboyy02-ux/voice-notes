@@ -10,7 +10,9 @@ import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
 import TabBar from "./TabBar";
 
-type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void };
+type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void;
+  /** A short message above the bottom bar for a few seconds, with Undo when `undo` is given. */
+  notify: (text: string, undo?: () => unknown) => void };
 const Ctx = createContext<App | null>(null);
 export function useApp(): App {
   const app = useContext(Ctx);
@@ -71,6 +73,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [splashDone, setSplashDone] = useState(false);
   // The notifications warning can be put away for this visit; it returns the next time the app is opened.
   const [pushDismissed, setPushDismissed] = useState(false);
+  const [toast, setToast] = useState<{ id: number; text: string; undo?: () => unknown } | null>(null);
+  const notify = useCallback((text: string, undo?: () => unknown) => setToast({ id: Date.now(), text, undo }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast((cur) => (cur?.id === toast.id ? null : cur)), toast.undo ? 6000 : 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   // The opening animation plays in full once per launch. After that, loading shows it only for as long as loading takes.
   useEffect(() => {
@@ -197,7 +206,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, push, setPush, refreshOverdue }}>
+    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, push, setPush, refreshOverdue, notify }}>
       <RecorderProvider userId={gate.userId}>
       <div className="page">
         {gate.warning && <div className="banner rec">{gate.warning}</div>}
@@ -217,6 +226,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
         {children}
       </div>
+      {toast && (
+        <div className="toast" role="status" data-testid="toast">
+          <span>{toast.text}</span>
+          {toast.undo && <button className="btn small" onClick={() => { const undo = toast.undo!; setToast(null); void undo(); }}>Undo</button>}
+        </div>
+      )}
       <TabBar />
       </RecorderProvider>
     </Ctx.Provider>

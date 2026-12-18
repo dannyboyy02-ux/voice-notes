@@ -55,3 +55,18 @@ export function searchTerms(question: string): string {
   const words = (question.toLowerCase().match(/[a-z0-9']{3,}/g) ?? []).filter((w) => !stop.has(w));
   return [...new Set(words)].slice(0, 8).join(" or ");
 }
+
+/** Zeus's material. Across all recordings, the overview stays the same from one question to the next and is cached; the transcript lines matching the latest question change each time, so they are kept apart. */
+export type ZeusContext = string | { cached: string; fresh: string };
+
+/** Transcript lines that match the latest question, under the title of the recording each came from. */
+export function formatMatches(recs: CtxRecording[], lines: CtxLine[]): string {
+  if (!lines.length) return "No transcript lines matched the latest question.";
+  const out = ["Transcript lines matching the latest question:"];
+  for (const r of recs) {
+    const said = lines.filter((l) => l.recording_id === r.id).sort((a, b) => a.start_ms - b.start_ms);
+    if (!said.length) continue;
+    out.push(`<matches recording="${r.id}" title="${esc(r.title) || "Untitled"}">`, ...said.map((l) => `[${stamp(l.start_ms)}] Speaker ${esc(l.speaker)}: ${esc(l.text)}`), "</matches>");
+  }
+  return out.join("\n");
+}
