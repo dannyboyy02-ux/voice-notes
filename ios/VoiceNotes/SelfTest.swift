@@ -19,8 +19,20 @@ enum SelfTest {
 
     static func prepare(_ config: WKWebViewConfiguration) {
         config.preferences.setValue(true, forKey: "mockCaptureDevicesEnabled")
+        if ProcessInfo.processInfo.environment["NO_CAPTURE_MARKER"] != nil { turnOffCaptureMarker(config.preferences) }
         config.userContentController.add(Listener(), name: "selftest")
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    }
+
+    /// WebKit ends a capture when the system refuses its status bar marker. Without the marker, does the recording carry on?
+    private static func turnOffCaptureMarker(_ preferences: WKPreferences) {
+        let all = (WKPreferences.self as AnyObject).perform(Selector(("_features")))?.takeUnretainedValue() as? [NSObject] ?? []
+        let set = Selector(("_setEnabled:forFeature:"))
+        guard let feature = all.first(where: { $0.value(forKey: "key") as? String == "ManageCaptureStatusBarInGPUProcessEnabled" }),
+              preferences.responds(to: set) else { return write("no such setting among \(all.count)") }
+        typealias Call = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        unsafeBitCast(preferences.method(for: set), to: Call.self)(preferences, set, false, feature)
+        write("capture marker switched off")
     }
 
     private static let script = """

@@ -2,8 +2,8 @@
 # Runs the app in a simulator, sends it to the background for 40 seconds and reports what the microphone did.
 # Usage: selftest.sh <VoiceNotes.app> <label>
 set -u
-# Each simulator command gets a minute at most, and says so when it is stuck.
-sim() { perl -e 'alarm 60; exec @ARGV' xcrun simctl "$@" || echo "::notice title=$LABEL::simctl $1 $2 ended with $?"; }
+# Each simulator command gets three minutes at most, and says so when it is stuck.
+sim() { perl -e 'alarm 180; exec @ARGV' xcrun simctl "$@" || echo "::notice title=$LABEL::simctl $1 $2 ended with $?"; }
 LABEL="$2"
 ID=com.dannyboyy02-ux.voicenotes
 sim uninstall booted $ID
@@ -22,6 +22,7 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate '(subsy
 echo "----- system log, $(wc -l < /tmp/webkit.log) lines"; grep -iE "fail|error|status ?bar|StyleOverride|interrupt" /tmp/webkit.log | cut -c1-400 | tail -60
 WHY="$(grep -iE "captureFailed|status bar failed|StatusBarOverride failed|no audio received|not high enough|media stream capture" /tmp/webkit.log | sed 's/^.*\] //' | cut -c1-220 | sort -u | head -6 | paste -sd '|' -)"
 echo "::notice title=$LABEL, system log::${WHY:-nothing about a failure}"
+grep -v '^{' "$LOG"
 python3 - "$LOG" "$2" <<'P'
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]) if l.startswith("{")]
