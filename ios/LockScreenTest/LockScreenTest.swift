@@ -9,8 +9,7 @@ final class LockScreenTest: XCTestCase {
         continueAfterFailure = true
         let app = XCUIApplication()
         app.launch() // built for the test, it starts recording by itself
-        let allow = springboard.buttons["Allow"]
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        allow("microphone") // unless it has been granted beforehand
         sleep(5)
 
         XCUIDevice.shared.press(.home)
@@ -18,7 +17,9 @@ final class LockScreenTest: XCTestCase {
         picture("1 island")
 
         lock()
+        describe("lock screen")
         picture("2 recording")
+        allow("band") // the first time, iPhone asks beneath the band whether the app may show it
         press("Pause")
         picture("3 paused")
         press("Resume")
@@ -44,11 +45,24 @@ final class LockScreenTest: XCTestCase {
         }
     }
 
+    private func allow(_ what: String) {
+        let button = springboard.buttons["Allow"].firstMatch
+        guard button.waitForExistence(timeout: 3) else { return }
+        picture("allow \(what)")
+        button.tap()
+        sleep(1)
+    }
+
+    /// Everything on the screen by name, for finding out why a button was missed.
+    private func describe(_ name: String) {
+        try? springboard.debugDescription.write(toFile: "/tmp/pictures/\(name).txt", atomically: true, encoding: .utf8)
+    }
+
     private func press(_ name: String) {
         let button = springboard.buttons[name].firstMatch
         guard button.waitForExistence(timeout: 8) else {
             XCTFail("no \(name) button on the lock screen")
-            try? springboard.debugDescription.write(toFile: "/tmp/pictures/no \(name).txt", atomically: true, encoding: .utf8)
+            describe("no \(name)")
             return picture("no \(name)")
         }
         button.tap()

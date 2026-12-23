@@ -33,6 +33,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/pictures
+          xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
+          xcrun simctl privacy "$DEVICE" grant microphone com.dannyboyy02-ux.voicenotes
           xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
       - name: Did it record the whole time?
         if: always()
