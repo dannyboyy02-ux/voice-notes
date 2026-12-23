@@ -260,6 +260,39 @@ test("a second tab shows a running recording as running, cannot disturb it, and 
   expect(sent.uploadedBytes).toBe(sent.uploadLength);
 });
 
+test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
+  await mockBackend(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { get: () => true });
+    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" });
+    (window as unknown as { opened: string[] }).opened = [];
+    document.addEventListener("click", (e) => {
+      const href = (e.target as HTMLAnchorElement).href;
+      if (typeof href === "string" && href.startsWith("x-safari-")) { e.preventDefault(); (window as unknown as { opened: string[] }).opened.push(href); }
+    }, true);
+  });
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(["x-safari-http://localhost:3100/?record"]);
+  await expect(page.getByTestId("bar-timer")).toHaveCount(0); // nothing is recorded in this window
+
+  await expect(page.getByTestId("safari-failed")).toBeVisible({ timeout: 5000 });
+  await page.getByRole("button", { name: "Record here" }).click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("safari-failed")).toHaveCount(0);
+});
+
+test("Safari opened to record says what to do, and one tap starts", async ({ page }) => {
+  await mockBackend(page);
+  await signIn(page);
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  await page.goto("/?record");
+  await expect(page.getByTestId("safari-ready")).toContainText("Tap the microphone to start");
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("safari-ready")).toHaveCount(0);
+});
+
 test("when the recording tab is closed, the other tab offers to recover it", async ({ page, context }) => {
   await mockBackend(page);
   await signIn(page);
