@@ -10,42 +10,30 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Start a simulated iPhone while the app builds
-        run: |
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          nohup xcrun simctl bootstatus "$DEVICE" -b > /tmp/boot.log 2>&1 &
-      - name: Build for a phone, unsigned
-        run: |
-          set -o pipefail
-          xcodebuild -version
-          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Release -sdk iphoneos -derivedDataPath /tmp/phone CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=phone build::$l"; done
       - name: Build the self-test
         run: |
           set -o pipefail
-          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u
-      - name: Wait for the simulated iPhone
+          xcodebuild -version
+          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' build 2>&1 | tee /tmp/sim.log | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
+      - name: Build for a phone, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Release -sdk iphoneos -derivedDataPath /tmp/phone CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=phone build::$l"; done
+      - name: Start a simulated iPhone
+        timeout-minutes: 15
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl bootstatus "$DEVICE" -b
+      - name: Does it keep recording out of sight?
         timeout-minutes: 12
-        run: |
-          until grep -q "Finished" /tmp/boot.log; do sleep 3; done
-          echo "::notice title=simulator::$(head -1 /tmp/boot.log)"
-      - name: Does the microphone stay on out of sight?
-        timeout-minutes: 8
-        run: |
-          bash ios/selftest.sh /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app "with background audio"
-      - name: The same without the status bar marker
+        run: bash ios/selftest.sh /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app /tmp/pictures
+      - uses: actions/upload-artifact@v4
         if: always()
-        timeout-minutes: 8
-        run: |
-          export SIMCTL_CHILD_NO_CAPTURE_MARKER=1
-          bash ios/selftest.sh /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app "with background audio, no marker"
-      - name: The same without background audio, for comparison
-        if: always()
-        timeout-minutes: 8
-        run: |
-          cp -R /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app /tmp/Control.app
-          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" /tmp/Control.app/Info.plist
-          codesign --force --sign - /tmp/Control.app
-          bash ios/selftest.sh /tmp/Control.app "control, without background audio"
+        with:
+          name: pictures
+          path: /tmp/pictures
+          if-no-files-found: ignore
+          retention-days: 7

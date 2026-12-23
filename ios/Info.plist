@@ -28,6 +28,8 @@
 	<string>Only used if you choose to film something to import its sound.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice Notes records what you ask it to, also while the phone is locked.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -45,7 +47,7 @@
 			</array>
 		</dict>
 	</dict>
-	<!-- What keeps the microphone on while the phone is locked: without "audio" here, WebKit mutes a page that is out of sight. -->
+	<!-- What keeps the microphone on while the phone is locked. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

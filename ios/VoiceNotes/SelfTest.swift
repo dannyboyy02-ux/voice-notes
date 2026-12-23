@@ -1,12 +1,13 @@
 #if SELFTEST
+import UIKit
 import WebKit
 
 /// Built only by .github/workflows/ios.yml, never into the app on a phone.
-/// Records from WebKit's stand-in microphone inside the real web app's page and writes down, every second,
-/// whether the page is out of sight, whether WebKit has muted the microphone, and how much audio has arrived.
+/// Records while ios/selftest.sh sends the app out of sight, pauses, resumes and finishes there, and writes down
+/// every second what the recorder is doing. Then the web app's page collects the recording and measures it.
 @MainActor
 enum SelfTest {
-    private static let log = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.log")
+    private static let log = URL.documentsDirectory.appending(path: "selftest.log")
 
     final class Listener: NSObject, WKScriptMessageHandler {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { SelfTest.write("\(message.body)") }
@@ -18,42 +19,46 @@ enum SelfTest {
     }
 
     static func prepare(_ config: WKWebViewConfiguration) {
-        config.preferences.setValue(true, forKey: "mockCaptureDevicesEnabled")
-        if ProcessInfo.processInfo.environment["NO_CAPTURE_MARKER"] != nil { turnOffCaptureMarker(config.preferences) }
         config.userContentController.add(Listener(), name: "selftest")
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        Task { await run() }
     }
 
-    /// WebKit ends a capture when the system refuses its status bar marker. Without the marker, does the recording carry on?
-    private static func turnOffCaptureMarker(_ preferences: WKPreferences) {
-        let all = (WKPreferences.self as AnyObject).perform(Selector(("_features")))?.takeUnretainedValue() as? [NSObject] ?? []
-        let set = Selector(("_setEnabled:forFeature:"))
-        guard let feature = all.first(where: { $0.value(forKey: "key") as? String == "ManageCaptureStatusBarInGPUProcessEnabled" }),
-              preferences.responds(to: set) else { return write("no such setting among \(all.count)") }
-        typealias Call = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
-        unsafeBitCast(preferences.method(for: set), to: Call.self)(preferences, set, false, feature)
-        write("capture marker switched off")
+    private static func run() async {
+        let recorder = VoiceRecorder.shared
+        do { try await recorder.start(quietMs: 0) } catch { return write("start failed: \(error)") }
+        for second in 1...45 {
+            try? await Task.sleep(for: .seconds(1))
+            let s = recorder.status
+            let hidden = UIApplication.shared.applicationState != .active
+            write("\(second) s \(hidden ? "hidden" : "in front") \(s.phase)\(s.held ? " held" : "") recorded \(Int(s.activeMs / 1000)) level \(s.level.map { String(format: "%.2f", $0) } ?? "none") bands \(VoiceRecorder.bands)")
+            if second == 25 { await recorder.pause() }
+            if second == 30 { await RecordingControls.resume() }
+        }
+        await recorder.finish(.stopped)
+        write("finished: \(RecordingStore.all().map { "\($0.pieces) pieces, \($0.elapsed) s, \($0.parts)" })")
     }
 
     private static let script = """
     (async () => {
-      const say = (o) => webkit.messageHandlers.selftest.postMessage(JSON.stringify(o));
+      const say = (s) => webkit.messageHandlers.selftest.postMessage('page: ' + s);
+      const ask = (m) => webkit.messageHandlers.recorder.postMessage(m);
       try {
-        say({ url: location.href, agent: navigator.userAgent, serviceWorker: 'serviceWorker' in navigator, share: 'share' in navigator,
-          locks: 'locks' in navigator, wakeLock: 'wakeLock' in navigator, mediaSession: 'mediaSession' in navigator, standalone: navigator.standalone ?? null });
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const track = stream.getAudioTracks()[0];
-        let bytes = 0;
-        const rec = new MediaRecorder(stream);
-        rec.ondataavailable = (e) => { bytes += e.data.size; };
-        rec.start(1000);
-        const t0 = Date.now();
-        track.onmute = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'mute' });
-        track.onended = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'ended' });
-        rec.onerror = (e) => say({ at: Math.round((Date.now() - t0) / 1000), event: 'recorder ' + (e.error?.message ?? e.error?.name) });
-        track.onunmute = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'unmute' });
-        setInterval(() => say({ at: Math.round((Date.now() - t0) / 1000), hidden: document.hidden, muted: track.muted, state: rec.state, bytes }), 1000);
-      } catch (e) { say({ error: String(e) }); }
+        let done = [];
+        while (!done.length) { await new Promise((r) => setTimeout(r, 1000)); done = JSON.parse(await ask({ ask: 'finished' })); }
+        for (const r of done) for (const [part, p] of r.parts.entries()) {
+          const pieces = [];
+          for (let offset = 0; offset < p.bytes;) {
+            const piece = Uint8Array.from(atob(await ask({ ask: 'read', id: r.id, part, offset })), (c) => c.charCodeAt(0));
+            pieces.push(piece); offset += piece.length;
+          }
+          const blob = new Blob(pieces, { type: p.mimeType });
+          const sound = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+          say(`collected ${blob.size} of ${p.bytes} bytes, ${p.mimeType}, says ${p.durationMs} ms, plays ${Math.round(sound.duration * 1000)} ms, ends ${r.reason}`);
+          await ask({ ask: 'taken', id: r.id });
+        }
+        say('left on the phone: ' + JSON.parse(await ask({ ask: 'finished' })).length);
+      } catch (e) { say('error ' + e); }
     })();
     """
 }

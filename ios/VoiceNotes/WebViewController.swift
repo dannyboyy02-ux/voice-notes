@@ -1,14 +1,14 @@
 import UIKit
 import WebKit
 
-/// The whole app: the Voice Notes web app, full screen, in a program that may keep the microphone on in the background.
-/// Recording, the lock-screen band and uploads are the web app's own (src/lib/recorder).
+/// Every screen is the Voice Notes web app. Recording is this app's own (VoiceRecorder), so it carries on with the phone locked.
 final class WebViewController: UIViewController {
     static let home = URL(string: "https://voice-notes-beige.vercel.app/")!
 
     private var web: WKWebView!
     private var themeWatch: NSKeyValueObservation?
     private let offline = UIStackView()
+    private let bridge = RecorderBridge()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -19,6 +19,7 @@ final class WebViewController: UIViewController {
         config.limitsNavigationsToAppBoundDomains = true
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: RecorderBridge.name)
         #if SELFTEST
         SelfTest.prepare(config)
         #endif
@@ -32,6 +33,7 @@ final class WebViewController: UIViewController {
         web.navigationDelegate = self
         web.uiDelegate = self
         view.addSubview(web)
+        bridge.web = web
         buildOffline()
 
         // The page says which look is chosen; the clock and battery at the top follow it.
@@ -125,7 +127,7 @@ extension WebViewController: WKNavigationDelegate {
         if webView.url == nil || webView.backForwardList.currentItem == nil { offline.isHidden = false }
     }
 
-    /// iPhone ended the page to free memory. Audio is stored every few seconds, so a recording can be recovered after the reload.
+    /// iPhone ended the page to free memory. A recording is not part of the page, so it carries on.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 }
 
