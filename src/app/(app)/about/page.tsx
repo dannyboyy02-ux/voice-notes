@@ -6,6 +6,7 @@ import { useApp } from "@/components/AppShell";
 import { ChevronIcon } from "@/components/icons";
 import { InnerTop } from "@/components/ScreenTop";
 import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
+import { askReminders, hasNativeReminders } from "@/lib/client/reminders";
 import { inIPhoneApp } from "@/lib/client/standalone";
 import { api } from "@/lib/client/supabase";
 import { ago } from "@/lib/format";
@@ -34,6 +35,7 @@ function Checks() {
   }, [db]);
 
   const testPush = async () => {
+    if (hasNativeReminders()) return setTest(await askReminders("test").then(() => "Sent", () => "Not sent"));
     setTest("Sending…");
     const res = await api<{ sent?: number; subscriptions?: number; errors?: string[]; error?: string }>("/api/push/test").catch(() => null);
     if (res?.status === 200 && res.data.sent) return setTest("Sent");
@@ -59,7 +61,7 @@ function Checks() {
  * themselves, so the screens stay clean and the detail is still there when it is wanted.
  */
 export default function AboutPage() {
-  const { userId } = useApp();
+  const { userId, notify } = useApp();
   const [copied, setCopied] = useState(false);
 
   const copyId = async () => {
@@ -68,7 +70,7 @@ export default function AboutPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Copying was refused; the id is shown in full and can be selected by hand.
+      notify("Could not copy. Press and hold the id instead.");
     }
   };
 
@@ -108,7 +110,7 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="card about" id="voices" data-testid="about-listening">
+      <section className="card about" data-testid="about-listening">
         <h2>Listening and speakers</h2>
         <ul>
           <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. While audio plays, the lock screen has play, pause and 15-second skips too. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
@@ -129,12 +131,13 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="card about" id="notifications" data-testid="about-notifications">
+      <section className="card about" data-testid="about-notifications">
         <h2>Notifications</h2>
         <ul>
           <li>A reminder alerts this phone when it is due. The switch is in Settings.</li>
-          <li>If Settings says Off with an arrow, iPhone is not letting this app send them. Open iPhone&apos;s own Settings, then Notifications, then Voice Notes, and allow them.</li>
-          <li>The iPhone app and Safari cannot show them. They come from the Voice Notes icon added to the Home Screen from Safari, so keep that one too.</li>
+          <li>In the iPhone app, iPhone keeps the reminders itself and shows them on time, also without a connection. One added somewhere else, or found in a recording, joins them the next time the app is open.</li>
+          <li>From a Home Screen icon added in Safari, the server sends them. With both on one phone, each reminder shows twice: switch one of them off.</li>
+          <li>If iPhone is blocking them, allow Voice Notes in the iPhone&apos;s own Settings, under Notifications.</li>
         </ul>
       </section>
 

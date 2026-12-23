@@ -28,6 +28,7 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
   // Goes up when the menu may have made or renamed a folder, so the names shown on rows are read again.
   const [folderTick, setFolderTick] = useState(0);
   const [open, setOpen] = useState<ConversationRow | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
 
   useEffect(() => {
     if (!folders) return;
@@ -44,9 +45,11 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
     await onChanged();
   };
   const retry = async (r: ConversationRow) => {
+    setRetrying(r.id);
     const res = await api<{ error?: string }>(`/api/recordings/${r.id}/action`, { action: "retry" }).catch(() => null);
     if (res?.status !== 200) notify(`Could not try again: ${res?.data.error ?? "no connection"}`);
     await onChanged();
+    setRetrying(null);
   };
 
   const folderLabel = (id: string | null | undefined) => (showFolder && id ? folderList.find((f) => f.id === id)?.name : undefined);
@@ -69,7 +72,7 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
               ? <span className={`state${r.status === "failed" ? " failed" : ""}`} data-testid="upload-status">{statusLabel(r)}</span>
               : r.summary && <span className="small muted two-line">{r.summary}</span>}
           </Link>
-          {r.status === "failed" && <button className="btn small secondary" onClick={() => void retry(r)} data-testid="retry">Retry</button>}
+          {r.status === "failed" && <button className="btn small secondary" disabled={retrying === r.id} onClick={() => void retry(r)} data-testid="retry">{retrying === r.id ? "Retrying…" : "Retry"}</button>}
         </div>
       </SwipeToDelete>
     );

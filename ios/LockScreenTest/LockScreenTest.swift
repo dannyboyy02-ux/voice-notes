@@ -4,18 +4,20 @@ import XCTest
 @MainActor
 final class LockScreenTest: XCTestCase {
     private var notes = ""
+    /// The simulated iPhone shares a small, overloaded Mac: what a real one shows at once can take it half a minute.
+    private let patience: TimeInterval = 60
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     func testRecordingFromTheLockScreen() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
         app.launch() // built for the test, it starts recording by itself
-        allow("microphone") // unless it has been granted beforehand
+        allow("microphone", within: 3) // unless it has been granted beforehand
         sleep(5)
 
         XCUIDevice.shared.press(.home)
         lock()
-        allow("band") // the first time, iPhone asks beneath the band whether the app may show it
+        allow("band", within: patience) // the first time, iPhone asks beneath the band whether the app may show it
         sleep(2)
         picture("1 recording")
         press("Pause", until: springboard.buttons["Resume"])
@@ -53,13 +55,16 @@ final class LockScreenTest: XCTestCase {
         app.launchArguments = ["reminders"]
         app.launch()
         let allow = springboard.buttons["Allow"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 60), "iPhone did not ask whether reminders may be shown")
+        guard allow.waitForExistence(timeout: 3 * patience) else {
+            picture("reminders not asked")
+            return XCTFail("iPhone did not ask whether reminders may be shown")
+        }
         picture("reminder 1 asked")
         allow.tap()
-        sleep(4) // the page hands the reminders over
+        sleep(20) // the page hands the reminders over
         XCUIDevice.shared.press(.home)
         let due = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Call the county' OR label CONTAINS 'Taken back'")).firstMatch
-        guard due.waitForExistence(timeout: 40) else {
+        guard due.waitForExistence(timeout: 2 * patience) else {
             picture("no reminder")
             describe("no reminder")
             return XCTFail("the reminder did not come up")
@@ -67,8 +72,8 @@ final class LockScreenTest: XCTestCase {
         let words = due.label
         due.tap() // at once: iPhone takes the banner away again after a few seconds
         XCTAssertTrue(words.contains("Call the county"), "a reminder that was taken back came up")
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "tapping the reminder did not open the app")
-        sleep(10)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "tapping the reminder did not open the app")
+        sleep(30)
         picture("reminder 2 opened")
     }
 
@@ -80,9 +85,9 @@ final class LockScreenTest: XCTestCase {
         }
     }
 
-    private func allow(_ what: String) {
+    private func allow(_ what: String, within wait: TimeInterval) {
         let button = springboard.buttons["Allow"].firstMatch
-        guard button.waitForExistence(timeout: 3) else { return }
+        guard button.waitForExistence(timeout: wait) else { return note("\(what) not asked") }
         picture("allow \(what)")
         button.tap()
         sleep(1)
@@ -95,7 +100,7 @@ final class LockScreenTest: XCTestCase {
 
     private func press(_ name: String, until next: XCUIElement) {
         let button = springboard.buttons[name].firstMatch
-        guard button.waitForExistence(timeout: 8) else {
+        guard button.waitForExistence(timeout: patience) else {
             XCTFail("no \(name) button on the lock screen")
             note("no \(name)")
             describe("no \(name)")
@@ -104,7 +109,7 @@ final class LockScreenTest: XCTestCase {
         note("press \(name)")
         button.tap()
         let pressed = Date()
-        let done = next.firstMatch.waitForExistence(timeout: 40)
+        let done = next.firstMatch.waitForExistence(timeout: patience)
         note("\(name) \(done ? "shown" : "not shown") after \(String(format: "%.1f", Date().timeIntervalSince(pressed))) s")
         if !done {
             XCTFail("\(name) did nothing on the lock screen")

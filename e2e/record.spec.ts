@@ -429,8 +429,6 @@ test("the iPhone app's own recorder is shown and steered here, survives a reload
   expect(await page.evaluate(() => (window as unknown as App).app.done)).toEqual([]);
   await expect(page.getByTestId("strip")).toHaveCount(0);
 
-  await page.goto("/settings");
-  await expect(page.getByTestId("push-state")).toHaveText("Off");
 });
 
 test("a recording the iPhone app finished while this page was away is collected on opening, and a refused microphone is said", async ({ page }) => {

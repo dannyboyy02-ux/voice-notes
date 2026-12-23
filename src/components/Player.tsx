@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { runningClock } from "@/lib/format";
+import { useApp } from "./AppShell";
 import { Ahead15Icon, Back15Icon, PauseIcon, PlayIcon } from "./icons";
 import { locate, nextSpeed, toTimeline, type Source } from "@/lib/playback";
 
@@ -15,6 +16,7 @@ export type PlayerApi = PlayerState & { playAt: (ms: number) => void; toggle: ()
  * Nothing plays while recording: the microphone would pick it up.
  */
 export function usePlayer(sources: Source[], sign: (recordingId: string) => Promise<string | null>, totalMs: number, title: string, recording: boolean): PlayerApi {
+  const { notify } = useApp();
   const audio = useRef<HTMLAudioElement | null>(null);
   const current = useRef(0);
   const urls = useRef<(string | null)[]>([]);
@@ -38,7 +40,11 @@ export function usePlayer(sources: Source[], sign: (recordingId: string) => Prom
       a.currentTime = localMs / 1000;
     }
     a.playbackRate = latest.current.speed;
-    void a.play().catch(() => setState((st) => ({ ...st, playing: false })));
+    void a.play().catch((e: Error) => {
+      setState((st) => ({ ...st, playing: false }));
+      // Interrupted by a pause or another place in the audio is not a failure.
+      if (e.name !== "AbortError") notify("The audio did not play. Check the connection.");
+    });
   };
   const goRef = useRef(go);
   useEffect(() => { goRef.current = go; });

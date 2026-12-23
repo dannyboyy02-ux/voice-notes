@@ -8,6 +8,7 @@ LOG="$(xcrun simctl get_app_container booted $ID data)/Documents/selftest.log"
 cat "$LOG"
 echo "::notice title=self-test::$(grep -E "hidden|page|failed" "$LOG" | sed -E 's/^[0-9:Z]+ //; s/ s hidden//; s/recorded //; s/level 0.00 bands active//' | cut -c1-200 | paste -sd '|' - | cut -c1-3800)"
 REMINDERS="${LOG%selftest.log}reminders.log"
+touch "$REMINDERS" # empty when the page never got as far as asking
 cat "$REMINDERS"
 echo "::notice title=reminders::$(paste -sd '|' - < "$REMINDERS")"
 python3 - "$LOG" "$REMINDERS" <<'P'

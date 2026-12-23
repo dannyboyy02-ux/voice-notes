@@ -42,13 +42,15 @@ enum SelfTest {
     (async () => {
       const say = (s) => webkit.messageHandlers.selftest.postMessage('page: ' + s);
       const ask = (m) => webkit.messageHandlers.reminders.postMessage(m);
+      const began = Date.now();
       try {
-        say('at ' + location.pathname + ', reminders ' + await ask({ ask: 'state' }));
+        say('asking at ' + location.pathname);
+        say('at ' + location.pathname + ', reminders ' + await ask({ ask: 'state' }) + ' after ' + (Date.now() - began) + ' ms');
         if (location.pathname !== '/') return;
         say('switched ' + await ask({ ask: 'on' }));
         const one = (id, body, wait) => ({ id, title: 'Reminder', body, at: Date.now() + wait });
-        await ask({ ask: 'set', reminders: JSON.stringify([one('a', 'Taken back', 15000)]) });
-        await ask({ ask: 'set', reminders: JSON.stringify([one('b', 'Call the county', 20000)]) });
+        await ask({ ask: 'set', reminders: JSON.stringify([one('a', 'Taken back', 40000)]) });
+        await ask({ ask: 'set', reminders: JSON.stringify([one('b', 'Call the county', 45000)]) });
         say('handed over');
       } catch (e) { say('error ' + e); }
     })();

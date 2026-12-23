@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
 import { ChevronIcon, FolderIcon, NotesIcon, PlusIcon } from "@/components/icons";
+import LoadProblem from "@/components/LoadProblem";
 import ScreenTop from "@/components/ScreenTop";
 import type { Folder } from "@/lib/types";
 
@@ -17,12 +18,15 @@ export default function FoldersPage() {
   // null while the new-folder box is closed; the typed name while it is open.
   const [name, setName] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const [unread, setUnread] = useState(false);
 
   const load = useCallback(async () => {
     if (!folders) return;
     let q = db.from("recordings").select("folder_id").eq("is_test", false);
     if (trash) q = q.is("deleted_at", null);
     const [f, r] = await Promise.all([db.from("folders").select("id, name, created_at").order("name"), q.limit(1000)]);
+    setUnread(Boolean(f.error || r.error));
+    if (f.error || r.error) return;
     const tally: Record<string, number> = {};
     let none = 0;
     for (const row of (r.data as { folder_id: string | null }[]) ?? []) {
@@ -66,6 +70,7 @@ export default function FoldersPage() {
               <button type="button" className="btn secondary" onClick={() => { setName(null); setProblem(""); }}>Cancel</button>
             </form>
           )}
+          {unread && <LoadProblem what="your folders" onRetry={load} />}
           {problem && <div className="banner">{problem}</div>}
           {list && (
             <>

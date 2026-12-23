@@ -11,6 +11,8 @@ import { useRecorder } from "@/components/RecorderProvider";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { BackIcon, MoreIcon } from "@/components/icons";
 import ItemEditor from "@/components/ItemEditor";
+import LoadProblem from "@/components/LoadProblem";
+import { InnerTop } from "@/components/ScreenTop";
 import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
@@ -64,6 +66,8 @@ function Note() {
   // Arriving at a moment in the conversation (from a search hit, say) opens on the transcript.
   const [tab, setTab] = useState<Tab>(jumpTo ? "transcript" : "summary");
   const [menu, setMenu] = useState(false);
+  const [unread, setUnread] = useState(false);
+  const [acting, setActing] = useState(false);
   const jumped = useRef(false);
 
   const load = useCallback(async () => {
@@ -72,6 +76,9 @@ function Note() {
       db.from("items").select(ITEM_COLUMNS).eq("recording_id", id).neq("state", "dismissed").order("created_at"),
       db.from("utterances").select(`idx, speaker, start_ms, end_ms, text${merging ? ", segment" : ""}`).eq("recording_id", id).order("idx"),
     ]);
+    const failed = Boolean(r.error || i.error || u.error);
+    setUnread(failed);
+    if (failed) return;
     setRec((r.data as Recording) ?? null);
     setItems((i.data as Item[]) ?? []);
     setNow(Date.now());
@@ -131,13 +138,15 @@ function Note() {
     document.getElementById(`u-${nearest}`)?.scrollIntoView({ block: "center" });
   }, [jumpTo, lines, nearest, tab]);
 
-  if (rec === undefined) return <p className="muted">Loading…</p>;
-  if (rec === null) return <p className="muted">This recording was not found.</p>;
+  const failedToLoad = unread && <LoadProblem what="this conversation" onRetry={load} />;
+  if (!rec) return <><InnerTop back={back} />{failedToLoad || (rec === null && <p className="muted">This conversation was not found</p>)}</>;
 
   const act = async (action: "retry" | "redo") => {
-    const res = await api<{ error?: string }>(`/api/recordings/${id}/action`, { action });
-    if (res.status !== 200) notify(`Could not do that: ${res.data.error ?? res.status}`);
+    setActing(true);
+    const res = await api<{ error?: string }>(`/api/recordings/${id}/action`, { action }).catch(() => null);
+    if (res?.status !== 200) notify(`Could not do that: ${res?.data.error ?? "no connection"}`);
     await load();
+    setActing(false);
   };
   const names: SpeakerNames = readNames(rec.speaker_names);
   const openNaming = (labels: string[]) => {
@@ -217,6 +226,7 @@ function Note() {
         {dateTime(rec.started_at)}
         {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}{folderId && folder ? ` · ${folder}` : ""}
       </div>
+      {failedToLoad}
       {rec.status !== "ready" && (
         <div className="banner" data-testid="note-status" role="status">
           <span>
@@ -227,7 +237,7 @@ function Note() {
               <details className="small" data-testid="error-details"><summary>Details</summary><span className="mono">{rec.last_error}</span></details>
             )}
           </span>
-          {rec.status === "failed" && <button className="btn small secondary" onClick={() => act("retry")}>Retry</button>}
+          {rec.status === "failed" && <button className="btn small secondary" disabled={acting} onClick={() => act("retry")}>{acting ? "Retrying…" : "Retry"}</button>}
         </div>
       )}
 
@@ -239,10 +249,10 @@ function Note() {
           {group("To-Dos", items.filter((i) => i.state === "active" || i.state === "done"))}
           {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"), true)}
           {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"), true)}
-          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">Audio no longer kept</p>}
+          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">{rec.audio_deleted_at ? "Audio no longer kept" : "The audio could not be loaded"}</p>}
           {/* Offered only where the cheaper model did the reading: the best model would only read it the same again. */}
           {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
-            <button className="btn secondary" onClick={() => act("redo")} data-testid="redo">Rewrite Summary</button>
+            <button className="btn secondary" disabled={acting} onClick={() => act("redo")} data-testid="redo">{acting ? "Starting…" : "Rewrite Summary"}</button>
           )}
         </>
       )}
@@ -288,7 +298,7 @@ function Note() {
         <SpeakerSheet labels={naming} names={names} known={knownNames} onSave={saveNames} onClose={() => setNaming(null)}
           samples={Object.fromEntries(naming.map((l) => [l, lines.filter((x) => x.speaker === l).slice(0, 2).map((x) => (x.text.length > 90 ? `${x.text.slice(0, 87)}…` : x.text))]))} />
       )}
-      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => setItems((list) => list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed"))} />}
+      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onChange={(values) => change(editing, values)} onSaved={(c) => setItems((list) => list.map((x) => (x.id === c.id ? { ...x, ...c } : x)))} />}
       {menu && (
         <ConversationMenu
           row={rec}

@@ -4,13 +4,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { checkPush, type PushState } from "@/lib/client/push";
+import { checkPush, disablePush, enablePush, whyNotOn, type PushState } from "@/lib/client/push";
+import { syncReminders } from "@/lib/client/reminders";
 import { api, getConfig, getSupabase } from "@/lib/client/supabase";
 import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
 import TabBar, { DockSlot } from "./TabBar";
 
-type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; /** pyannoteAI is set up on the server. */ voiceRecognition: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void;
+type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; push: PushState; /** From a tap on a switch or button. Says why when notifications do not go on. */ switchPush: (on: boolean) => Promise<void>;
+  /** After any change to a reminder: the count on the bar, and what the iPhone app is to announce. */ refreshOverdue: () => void;
   /** A short message above the bottom bar for a few seconds, with Undo when `undo` is given. */
   notify: (text: string, undo?: () => unknown) => void };
 const Ctx = createContext<App | null>(null);
@@ -19,6 +21,11 @@ export function useApp(): App {
   if (!app) throw new Error("useApp outside AppShell");
   return app;
 }
+
+/** The last of the four main screens looked at: where Done in Settings leads. */
+let mainScreen = "/notes";
+const MAIN = /^\/(notes|todos|folders|zeus)?$/;
+export const lastMainScreen = () => mainScreen;
 
 type Features = { trash: boolean; folders: boolean; merging: boolean; names: boolean };
 const FEATURE_COLUMNS: Record<keyof Features, string> = { trash: "deleted_at", folders: "folder_id", merging: "merged_from", names: "speaker_names" };
@@ -40,7 +47,7 @@ type Gate =
   | { kind: "setup"; missing: string[] }
   | { kind: "login" }
   | { kind: "not-owner"; userId: string; configured: boolean }
-  | { kind: "ready"; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; voiceRecognition: boolean; warning: string | null };
+  | { kind: "ready"; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; warning: string | null };
 
 
 function Login({ db, onDone }: { db: SupabaseClient; onDone: () => void }) {
@@ -120,7 +127,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (!data.session) return setGate({ kind: "login" });
       // The server check and the database's feature checks run at the same time: start-up waits for the slower, not the sum.
       const [sync, features] = await Promise.all([
-        api<{ userId?: string; yourUserId?: string; error?: string; missing?: string[]; databaseReady?: boolean; databaseError?: string; voiceRecognition?: boolean }>("/api/sync").catch(() => null),
+        api<{ userId?: string; yourUserId?: string; error?: string; missing?: string[]; databaseReady?: boolean; databaseError?: string }>("/api/sync").catch(() => null),
         probeFeatures(client),
       ]);
       if (!live) return;
@@ -138,7 +145,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           : sync.data.databaseReady === false
             ? `The database setup script has not been run yet (${sync.data.databaseError ?? "unknown error"}).`
             : null;
-      setGate({ kind: "ready", userId: data.session.user.id, email: data.session.user.email ?? "", ...features, voiceRecognition: Boolean(sync?.data.voiceRecognition), warning });
+      setGate({ kind: "ready", userId: data.session.user.id, email: data.session.user.email ?? "", ...features, warning });
       setPush(await checkPush());
     })();
     return () => { live = false; };
@@ -148,6 +155,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const trash = gate.kind === "ready" ? gate.trash : false;
   const refreshOverdue = useCallback(() => {
     if (!db || !userId) return;
+    void syncReminders(db, trash);
     // Counted the same way the To-dos screen lists them: reminders from a recording in Trash are left out.
     db.from("items").select(`id${trash ? ", recording:recordings(deleted_at)" : ""}`).eq("type", "reminder").eq("state", "active")
       .eq("is_test", false).lt("due_at", new Date().toISOString()).limit(200)
@@ -158,6 +166,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         setOverdue(rows.filter((r) => !r.recording?.deleted_at).length);
       });
   }, [db, userId, trash]);
+
+  const switchPush = useCallback(async (on: boolean) => {
+    const next = await (on ? enablePush() : disablePush());
+    setPush(next);
+    const why = on || !next ? whyNotOn(next) : null;
+    if (why) notify(why);
+    refreshOverdue();
+  }, [notify, refreshOverdue, setPush]);
+
+  useEffect(() => { if (MAIN.test(pathname)) mainScreen = pathname; }, [pathname]);
 
   // Overdue items are checked on every open and every time the app comes back to the front.
   useEffect(() => {
@@ -208,7 +226,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (gate.kind !== "ready" || !db) return <main className="page"><p className="muted">Loading…</p></main>;
 
   return (
-    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, names: gate.names, voiceRecognition: gate.voiceRecognition, push, setPush, refreshOverdue, notify }}>
+    <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, names: gate.names, push, switchPush, refreshOverdue, notify }}>
       <RecorderProvider userId={gate.userId}>
       <DockSlot value={slot}>
       <main className="page">
