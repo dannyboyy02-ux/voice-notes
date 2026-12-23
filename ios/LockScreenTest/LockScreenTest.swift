@@ -47,6 +47,31 @@ final class LockScreenTest: XCTestCase {
         picture("8 app")
     }
 
+    /// A reminder handed over by the page must come up with the app out of sight, once, and open To-Dos when tapped.
+    func testReminder() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["reminders"]
+        app.launch()
+        let allow = springboard.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 60), "iPhone did not ask whether reminders may be shown")
+        picture("reminder 1 asked")
+        allow.tap()
+        sleep(4) // the page hands the reminders over
+        XCUIDevice.shared.press(.home)
+        let due = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Call the county' OR label CONTAINS 'Taken back'")).firstMatch
+        guard due.waitForExistence(timeout: 40) else {
+            picture("no reminder")
+            describe("no reminder")
+            return XCTFail("the reminder did not come up")
+        }
+        let words = due.label
+        due.tap() // at once: iPhone takes the banner away again after a few seconds
+        XCTAssertTrue(words.contains("Call the county"), "a reminder that was taken back came up")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "tapping the reminder did not open the app")
+        sleep(10)
+        picture("reminder 2 opened")
+    }
+
     /// The side button, and once more to light the screen up. The test tools have it, without a public name.
     private func lock() {
         for _ in 0..<2 {
