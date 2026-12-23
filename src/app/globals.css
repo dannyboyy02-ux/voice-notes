@@ -255,32 +255,46 @@ a.icon-btn { text-decoration: none; }
   html { font: -apple-system-body; }
 }
 
-/* Pocket screen: laid out like iPhone's lock screen, on black so an OLED screen is nearly off. Same in light and dark. */
-.pocket { position: fixed; inset: 0; z-index: 60; background: #000; color: #f5f5f7; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 16px; padding: calc(56px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); text-align: center; outline: none; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rec-hint { margin: 0; text-align: center; line-height: 1.4; }
+
+/* Pocket Screen: iPhone's lock screen. A soft wallpaper, with the band and buttons as frosted glass over it. Same in light and dark. */
+.pocket { --label: #fff; --label-2: #ffffffb8; --red: #ff6961; position: fixed; inset: 0; z-index: 60;
+  background:
+    radial-gradient(70% 42% at 88% 30%, #5b8cffcc 0%, #5b8cff00 100%),
+    radial-gradient(75% 40% at 4% 56%, #8a6cf2b8 0%, #8a6cf200 100%),
+    radial-gradient(90% 46% at 78% 92%, #1fa7c4a8 0%, #1fa7c400 100%),
+    linear-gradient(170deg, #1a2550 0%, #1b1f47 45%, #10203a 100%);
+  color: var(--label); display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px)); text-align: center; outline: none; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-font-smoothing: antialiased; }
+.pocket::after { content: ""; position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.4s ease; }
+.pocket.is-dim::after { opacity: 0.62; transition-duration: 1.6s; }
+.pocket-card, .pocket-button {
+  background: linear-gradient(150deg, #ffffff38, #ffffff1a 45%, #ffffff24);
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: inset 0 1px 0.5px #ffffff73, inset 0 0 0 0.5px #ffffff40, inset 0 -1px 1px #ffffff1f, 0 8px 28px #00000033;
+}
 .pocket p { margin: 0; }
-.pocket-date { font-size: 1.25rem; font-weight: 600; color: #ebebf5b3; }
-.pocket-time { font-size: 5.75rem; line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.pocket-foot { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
-.pocket-card { width: 100%; display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 28px; background: #1c1c1e; text-align: left; }
-.pocket-card img { border-radius: 10px; flex: none; }
-.pocket-what { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.pocket-what span { color: #ebebf599; font-size: 0.85rem; font-weight: 500; }
-.pocket-what strong { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pocket-what strong.is-live { color: #ff453a; }
-.pocket-band-action .pocket-button { width: 50px; height: 50px; background: #3a3a3c; }
-.pocket-band-action .pocket-button.stop { background: #ff453a33; }
-.pocket-band-action .pocket-square { width: 18px; height: 18px; border-radius: 5px; }
-.pocket-band-action .pocket-ring { width: 58px; height: 58px; }
-.pocket-message { color: #ebebf599; font-size: 0.88rem; line-height: 1.4; max-width: 340px; }
-.pocket-actions { width: 100%; display: flex; justify-content: center; gap: 40px; padding-top: 14px; }
-.pocket-action { width: 92px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 500; color: #ebebf599; }
-.pocket-button { position: relative; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; background: #2c2c2e; color: #f5f5f7; display: grid; place-items: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 0.25s ease; }
+.pocket-lock { height: 24px; margin-bottom: 14px; }
+.pocket-date { font-size: 1.375rem; line-height: 1.3; font-weight: 600; color: #ffffffd9; }
+.pocket-time { font-size: 6.4rem; line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: transparent; background: linear-gradient(180deg, #fff, #ffffffc4); -webkit-background-clip: text; background-clip: text; }
+.pocket-foot { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; }
+.pocket-card { width: 100%; display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 32px; text-align: left; }
+.pocket-card img { border-radius: 11px; flex: none; }
+.pocket-what { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.pocket-what span { color: var(--label-2); font-size: 0.9375rem; font-weight: 500; }
+.pocket-what strong { font-size: 1.625rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pocket-what strong.is-live { color: var(--red); }
+.pocket-message { min-height: 2.8em; padding-top: 12px; color: var(--label-2); font-size: 0.8125rem; line-height: 1.38; max-width: 320px; }
+.pocket-actions { width: 100%; display: flex; justify-content: center; gap: 36px; padding-top: 20px; }
+.pocket-action { min-width: 96px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--label-2); }
+.pocket-button { position: relative; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; color: var(--label); display: grid; place-items: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .pocket-button.is-held { transform: scale(1.12); }
-.pocket-button.stop { color: #ff453a; }
-.pocket-square { width: 22px; height: 22px; border-radius: 6px; background: currentColor; }
-.pocket-ring { position: absolute; inset: -4px; width: 72px; height: 72px; transform: rotate(-90deg); pointer-events: none; }
-.pocket-ring circle { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
+.pocket-button.stop { color: var(--red); }
+/* Glass on glass blurs twice for nothing: inside the band the buttons are a lighter tint of it. */
+.pocket-band-action .pocket-button { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 1px 0.5px #ffffff59, inset 0 0 0 0.5px #ffffff2e; }
+@media (prefers-reduced-transparency: reduce) { .pocket-card, .pocket-button { background: #3a4060; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.pocket-band-action .pocket-button { width: 52px; height: 52px; }
+.pocket-ring { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); transform: rotate(-90deg); pointer-events: none; }
+.pocket-ring circle { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
 .pocket-button.is-held .pocket-ring circle { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset 0.9s linear; }
-.pocket-hint { color: #ebebf54d; font-size: 0.78rem; }
-@media (max-height: 640px) { .pocket { padding-top: calc(24px + env(safe-area-inset-top, 0px)); } .pocket-time { font-size: 4.25rem; } }
+@media (max-height: 640px) { .pocket-time { font-size: 4.5rem; } }
 @media (prefers-reduced-motion: reduce) { .pocket-button, .pocket-button.is-held { transform: none; transition: none; } }

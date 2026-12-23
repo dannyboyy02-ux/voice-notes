@@ -1,6 +1,6 @@
 "use client";
 import { CHUNK_MS, PART_BYTE_CAP, TARGET_BITS_PER_SECOND, pickMimeType, secondsLeft } from "./mime";
-import { clock } from "../format";
+import { runningClock } from "../format";
 import { AWAY_REPORT_MS, HOLD_LIMIT_MS, missingMs, saveAwayResult } from "./away";
 import { QuietDetector, levelDb, warnWindowMs } from "./quiet";
 import { patchSession, putChunk, putSession, type LocalSession } from "./store";
@@ -305,8 +305,8 @@ export class Recorder {
     if (gone >= AWAY_REPORT_MS) {
       saveAwayResult(lost ? "lost" : "kept");
       this.notice = lost
-        ? `The phone switched the microphone off while you were away: about ${clock(lost)} was not recorded. It is recording again.`
-        : `Recording carried on while you were away (${clock(gone)}).`;
+        ? `The phone switched the microphone off while you were away: about ${runningClock(lost)} was not recorded. It is recording again.`
+        : `Recording carried on while you were away (${runningClock(gone)}).`;
     }
     this.emit();
   }

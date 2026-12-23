@@ -6,7 +6,7 @@ import { useApp } from "@/components/AppShell";
 import { useRecorder } from "@/components/RecorderProvider";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
 import { useRecordedMs } from "@/components/TabBar";
-import { clock, duration, megabytes } from "@/lib/format";
+import { duration, megabytes, runningClock } from "@/lib/format";
 import PocketScreen from "@/components/PocketScreen";
 import { readAwayResult } from "@/lib/recorder/away";
 import { deleteSession, patchSession, type LocalSession } from "@/lib/recorder/store";
@@ -61,7 +61,7 @@ export default function RecordPage() {
       ))}
 
       <section className="card">
-        <div className="timer" data-testid="timer">{clock(recorded)}</div>
+        <div className="timer" data-testid="timer">{runningClock(recorded)}</div>
         {recording && view ? (
           <>
             <p className="small muted" style={{ textAlign: "center" }} data-testid="rec-stats">
@@ -75,17 +75,17 @@ export default function RecordPage() {
                     : "Stop when quiet is off (Settings)"}
               </span>
             </p>
-            <div className="banner">
+            <p className="small muted rec-hint">
               {paused
                 ? "Paused. Tap the microphone to carry on, or the red square to finish."
                 // Read each time it is shown: the answer is measured on this phone, and an iPhone update can change it.
                 : readAwayResult() === "kept"
-                  ? "Tap the microphone to pause. On this phone, recording has carried on with the app in the background."
-                  : "Tap the microphone to pause. To put the phone away, use Pocket screen: if you lock it, iPhone may switch the microphone off until you come back."}
+                  ? "Recording carries on when this phone is locked or another app is open."
+                  : "To put the phone away, use Pocket Screen. If you lock it, iPhone may turn the microphone off until you return."}
               {!paused && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
-            </div>
+            </p>
             {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}
-            {!paused && <button className="btn secondary" onClick={() => setPocket(true)} data-testid="pocket-open">Pocket screen</button>}
+            {!paused && <button className="btn secondary" onClick={() => setPocket(true)} data-testid="pocket-open">Pocket Screen</button>}
           </>
         ) : null}
         {error && <div className="banner rec">{error}</div>}

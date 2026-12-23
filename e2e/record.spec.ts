@@ -380,8 +380,8 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
   await page.getByRole("button", { name: "Sign in" }).click();
   const button = page.getByTestId("record-button");
   const seconds = async () => {
-    const [h, m, sec] = ((await page.getByTestId("timer").textContent()) ?? "0:0:0").split(":").map(Number);
-    return h * 3600 + m * 60 + sec;
+    const [m, sec] = ((await page.getByTestId("timer").textContent()) ?? "0:0").split(":").map(Number);
+    return m * 60 + sec;
   };
 
   // Idle: no red record button on the page any more, only the blue microphone in the bar.
@@ -659,7 +659,7 @@ test("locking the phone with the microphone cut off: the same recording carries 
   await phone(page, "hide", false);
   await phone(page, "mute", false);
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
-  await expect(page.getByTestId("rec-message")).toContainText(/about 00:00:1[23] was not recorded\. It is recording again/, { timeout: 10_000 });
+  await expect(page.getByTestId("rec-message")).toContainText(/about 0:1[23] was not recorded\. It is recording again/, { timeout: 10_000 });
   expect(await page.evaluate(() => localStorage.getItem("voice-notes-away"))).toBe("lost");
   expect(await seconds(page)).toBeLessThan(before + 9);
   await page.getByTestId("stop-button").click();
@@ -680,9 +680,9 @@ test("locking a phone that keeps the microphone on: nothing is missed, and the h
   await phone(page, "hide", true);
   await page.waitForTimeout(9000);
   await phone(page, "hide", false);
-  await expect(page.getByTestId("rec-message")).toContainText("Recording carried on while you were away (00:00:12)", { timeout: 10_000 });
+  await expect(page.getByTestId("rec-message")).toContainText("Recording carried on while you were away (0:12)", { timeout: 10_000 });
   expect(await seconds(page)).toBeGreaterThanOrEqual(23);
-  await expect(page.getByText("recording has carried on with the app in the background")).toBeVisible();
+  await expect(page.getByText("Recording carries on when this phone is locked")).toBeVisible();
   await page.getByTestId("stop-button").click();
 });
 
@@ -697,7 +697,7 @@ test("the app put to sleep without warning: the clock is corrected from the audi
   // As if frozen for a minute: the phone's clock moves on, and no audio was made.
   await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
   await phone(page, "hide", false);
-  await expect(page.getByTestId("rec-message")).toContainText(/about 00:0(0:5\d|1:0\d) was not recorded/, { timeout: 10_000 });
+  await expect(page.getByTestId("rec-message")).toContainText(/about (0:5\d|1:0\d) was not recorded/, { timeout: 10_000 });
   expect(await seconds(page)).toBeLessThan(30);
   await expect(page.getByTestId("stop-button")).toBeVisible();
   await page.getByTestId("stop-button").click();
@@ -732,6 +732,7 @@ test("the pocket screen ignores taps; touch and hold pauses, resumes, unlocks an
 
   // Quick taps on every button, and where the app's own controls are underneath, all do nothing.
   for (const id of ["pocket-pause", "pocket-leave", "pocket-stop"]) await page.getByTestId(id).click();
+  await expect(page.getByTestId("pocket-message")).toHaveText("Touch and hold to use a button.");
   await page.mouse.click(195, 790);
   await page.waitForTimeout(1500);
   await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
@@ -744,6 +745,12 @@ test("the pocket screen ignores taps; touch and hold pauses, resumes, unlocks an
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/pocket-paused.png` });
   await hold("pocket-pause");
   await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
+
+  // Left alone it dims, as Always-On does, and a touch brightens it.
+  await expect(pocket).toHaveClass(/is-dim/, { timeout: 15_000 });
+  if (process.env.SHOT) { await page.waitForTimeout(1700); await page.screenshot({ path: `${process.env.SHOT}/pocket-dim.png` }); }
+  await page.mouse.click(195, 400);
+  await expect(pocket).not.toHaveClass(/is-dim/);
 
   // Unlock returns to the app with the recording still going, and the screen can be opened again.
   await hold("pocket-leave");

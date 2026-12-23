@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { clock } from "@/lib/format";
+import { runningClock } from "@/lib/format";
 import { useRecorder } from "./RecorderProvider";
 
 const icon = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -61,7 +61,7 @@ export default function TabBar() {
         )}
         <div className="rec-clock" data-testid="bar-timer">
           <span className="rec-dots" aria-hidden="true" />
-          <span>{paused ? "Paused" : view?.held ? "Microphone off" : "Recording"} · {clock(recorded)}</span>
+          <span>{paused ? "Paused" : view?.held ? "Microphone off" : "Recording"} · {runningClock(recorded)}</span>
           <span className="rec-dots" aria-hidden="true" />
         </div>
         <div className="rec-controls">
