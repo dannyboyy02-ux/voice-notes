@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
 import { BackIcon, ChevronIcon } from "@/components/icons";
 import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
+import { inIPhoneApp } from "@/lib/client/standalone";
 import { api } from "@/lib/client/supabase";
 import { ago } from "@/lib/format";
 
@@ -79,12 +80,18 @@ export default function AboutPage() {
         <ul>
           <li>Tap the blue microphone to start recording, from any screen. Pause and Finish are on the recording screen. The arrow at its top puts it away while recording carries on, as a strip above the tabs.</li>
           <li>Audio is saved on this phone every few seconds, so nothing is lost if the app closes. It uploads when you stop.</li>
-          <li>While you record, iPhone&apos;s own lock screen shows the recording, with buttons to pause and resume it. To finish, unlock and tap the red square.</li>
-          <li><b>You can lock the phone while recording, in Safari.</b> iPhone turns the microphone off for Home Screen apps when it locks, so there the microphone button opens Safari and the recording starts by itself. To stop Safari asking for the microphone each time, allow it once for this site in Safari&apos;s Website Settings. Then go back to the app: it shows the recording, and its buttons pause and finish it. Leave the Safari tab open until then.</li>
-          <li>Opening Voice Notes again while recording can open a second Safari tab. The recording carries on in the first one, and you can finish it from either.</li>
-          <li>If the microphone does go off, the recording waits and carries on in the same conversation when you come back (within 10 minutes), and tells you how much was missed.</li>
+          {inIPhoneApp() ? (
+            <li><b>You can lock the phone while recording.</b> The lock screen shows it, with Pause, Resume and Finish. After a phone call the same recording carries on.</li>
+          ) : (
+            <>
+              <li>While you record, iPhone&apos;s own lock screen shows the recording, with buttons to pause and resume it. To finish, unlock and tap the red square.</li>
+              <li><b>You can lock the phone while recording, in Safari.</b> iPhone turns the microphone off for Home Screen apps when it locks, so there the microphone button opens Safari and the recording starts by itself. To stop Safari asking for the microphone each time, allow it once for this site in Safari&apos;s Website Settings. Then go back to the app: it shows the recording, and its buttons pause and finish it. Leave the Safari tab open until then.</li>
+              <li>Opening Voice Notes again while recording can open a second Safari tab. The recording carries on in the first one, and you can finish it from either.</li>
+              <li>If the microphone does go off, the recording waits and carries on in the same conversation when you come back (within 10 minutes), and tells you how much was missed.</li>
+              <li>After the app has been fully closed, iPhone asks for the microphone again. Leaving the app open in the background avoids the question.</li>
+            </>
+          )}
           <li>A recording stopped within 2 seconds is treated as a stray tap and is not kept.</li>
-          <li>After the app has been fully closed, iPhone asks for the microphone again. Leaving the app open in the background avoids the question.</li>
         </ul>
       </section>
 
