@@ -15,5 +15,5 @@ it("says Recording only while audio is being recorded", () => {
   expect(bandText({ paused: false, held: false }).title).toBe("Recording");
   expect(bandText({ paused: true, held: false }).title).toBe("Paused");
   expect(bandText({ paused: true, held: true }).title).toBe("Paused");
-  expect(bandText({ paused: false, held: true })).toEqual({ title: "Microphone off", artist: "Open Voice Notes to carry on" });
+  expect(bandText({ paused: false, held: true })).toEqual({ title: "Microphone off", artist: "Open the app to resume" });
 });

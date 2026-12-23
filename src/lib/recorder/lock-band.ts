@@ -21,7 +21,7 @@ export function silentWav(seconds: number): Uint8Array<ArrayBuffer> {
 /** What the band says. "Recording" only while audio is really being recorded. */
 export function bandText(v: Pick<RecorderView, "paused" | "held">): { title: string; artist: string } {
   if (v.paused) return { title: "Paused", artist: "Voice Notes" };
-  if (v.held) return { title: "Microphone off", artist: "Open Voice Notes to carry on" };
+  if (v.held) return { title: "Microphone off", artist: "Open the app to resume" };
   return { title: "Recording", artist: "Voice Notes" };
 }
 
@@ -48,6 +48,8 @@ export class LockBand {
     this.url = URL.createObjectURL(new Blob([silentWav(LOOP_S)], { type: "audio/wav" }));
     this.audio = new Audio(this.url);
     this.audio.loop = true;
+    // Before the first sound: otherwise iPhone takes the loop's own 30 seconds as the length and keeps showing them.
+    this.place(0);
     this.play();
   }
 
@@ -65,9 +67,8 @@ export class LockBand {
       this.on("play", this.controls.resume);
       this.on("pause", this.controls.pause);
     }
-    // A recording has no end, so the band is given the time so far and no length.
     const position = (v.activeMs + (running ? Date.now() - v.at : 0)) / 1000;
-    try { media.setPositionState({ duration: Infinity, position: Math.max(0, position), playbackRate: 1 }); } catch { /* only the band's clock */ }
+    this.place(position);
   }
 
   end(): void {
@@ -83,6 +84,10 @@ export class LockBand {
     try { navigator.mediaSession.setPositionState(); } catch { /* only the band's clock */ }
   }
 
+  /** A recording has no end, so the band is given the time so far and no length. */
+  private place(seconds: number) {
+    try { navigator.mediaSession.setPositionState({ duration: Infinity, position: Math.max(0, seconds), playbackRate: 1 }); } catch { /* only the band's clock */ }
+  }
   private play() {
     void this.audio?.play().catch(() => { /* tried again at the next update */ });
   }
