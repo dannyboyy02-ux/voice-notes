@@ -41,7 +41,7 @@ private struct Band: View {
             case .recording:
                 Button(intent: PauseRecording()) { Round(symbol: "pause.fill") }.accessibilityLabel("Pause")
             case .paused:
-                Button(intent: ResumeRecording()) { Round(symbol: "mic.fill", fill: AnyShapeStyle(Color.mist), ink: .night) }.accessibilityLabel("Resume")
+                Button(intent: ResumeRecording()) { Round(symbol: "mic.fill", fill: AnyShapeStyle(Color.appBlue), ink: .white) }.accessibilityLabel("Resume")
                 Button(intent: FinishRecording()) { Round(symbol: "stop.fill", fill: AnyShapeStyle(.white), ink: .stopRed) }.accessibilityLabel("Finish")
             case .saved:
                 Image(systemName: "checkmark").font(.title.weight(.semibold)).frame(width: 52, height: 52)
@@ -105,9 +105,7 @@ private extension RecordingAttributes.ContentState.Phase {
 }
 
 private extension Color {
-    // As in the web app (src/app/globals.css): --action and --on-action, --stop, --rec.
-    static let mist = Color(red: 0.639, green: 0.741, blue: 0.824)
-    static let night = Color(red: 0.055, green: 0.078, blue: 0.106)
-    static let stopRed = Color(red: 0.722, green: 0.227, blue: 0.204)
-    static let recordRed = Color(red: 0.886, green: 0.408, blue: 0.361)
+    static let appBlue = Color(red: 0.184, green: 0.420, blue: 1)
+    static let stopRed = Color(red: 0.851, green: 0.176, blue: 0.125)
+    static let recordRed = Color(red: 1, green: 0.353, blue: 0.310)
 }
