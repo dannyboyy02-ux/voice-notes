@@ -724,13 +724,16 @@ test("the phone's own lock-screen band shows the recording, and its buttons paus
   await lockablePhone(page);
   // Keeps what the app hands to the phone: the band's buttons, and the sound that earns it the band.
   await page.addInitScript(() => {
-    const w = window as unknown as { buttons: Record<string, unknown>; loop: HTMLMediaElement | null };
+    const w = window as unknown as { buttons: Record<string, unknown>; loop: HTMLMediaElement | null; order: string[] };
+    w.order = [];
+    const place = navigator.mediaSession.setPositionState.bind(navigator.mediaSession);
+    navigator.mediaSession.setPositionState = (s) => { w.order.push(s ? `length ${s.duration}` : "cleared"); place(s); };
     w.buttons = {};
     w.loop = null;
     const real = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
     navigator.mediaSession.setActionHandler = (a, h) => { w.buttons[a] = h; real(a, h); };
     const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () { if (this.loop) w.loop = this; return play.call(this); };
+    HTMLMediaElement.prototype.play = function () { if (this.loop) { w.loop = this; w.order.push("play"); } return play.call(this); };
   });
   type W = { buttons: Record<string, (() => void) | null>; loop: HTMLMediaElement | null };
   const press = (a: "play" | "pause") => page.evaluate((x) => (window as unknown as W).buttons[x]!(), a);
@@ -741,6 +744,10 @@ test("the phone's own lock-screen band shows the recording, and its buttons paus
   await signIn(page);
   await page.getByTestId("record-button").click();
   await expect.poll(band).toEqual({ title: "Recording", playing: true, buttons: true });
+  // The band is told there is no length before any sound plays, so it never shows the silent loop's own.
+  const order = await page.evaluate(() => (window as unknown as { order: string[] }).order);
+  expect(order.slice(0, 2)).toEqual(["length Infinity", "play"]);
+  expect(order.filter((x) => x.startsWith("length")).every((x) => x === "length Infinity")).toBe(true);
   await page.waitForTimeout(3000);
 
   // Locked: Pause and Play on the band work the recorder itself.
