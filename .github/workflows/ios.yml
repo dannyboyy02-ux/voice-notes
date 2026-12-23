@@ -76,9 +76,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          xcodebuild build -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|BUILD"
+          xcodebuild build-for-testing -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|BUILD"
           DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
-          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
           ID=com.dannyboyy02-ux.voicenotes
           xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
           date -u; xcrun simctl launch "$DEVICE" $ID reminders
