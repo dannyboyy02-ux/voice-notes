@@ -80,7 +80,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .top.inner:has(> .top-buttons > :nth-child(2)) > h1 { justify-content: flex-start; text-align: left; }
 .top form { flex: 1; min-width: 0; }
 /* The line under the bar: when a conversation was, and how long. */
-.when { margin: -14px -12px 0; padding: 11px 16px; background: var(--surface); border-bottom: 1px solid var(--line); text-align: center; font-size: 0.882rem; line-height: 1.33; font-weight: 600; color: var(--muted); }
+.when { margin: -14px -12px 0; padding: 11px 16px; background: var(--surface); border-bottom: 1px solid var(--line); text-align: center; font-size: 0.882rem; line-height: 1.33; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A panel, with what belongs together on a card inside it. */
 .section { background: var(--panel); border-radius: 22px; padding: 12px 8px 8px; display: flex; flex-direction: column; gap: 12px; }
 .section > h2 { align-self: flex-start; margin-left: 8px; }
@@ -96,7 +96,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .label { font-size: 0.882rem; line-height: 1.33; font-weight: 600; color: var(--muted); }
 .card, .group { background: var(--surface); border-radius: 14px; box-shadow: var(--card-shadow); }
 .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.group { overflow: hidden; padding: 0 14px; }
+.group { overflow: hidden; padding: 0 14px; container-type: inline-size; }
 .page > .group { margin: 8px; box-shadow: 0 0 0 8px var(--panel); }
 .section > .muted { padding: 0 8px 8px; }
 .row { display: flex; gap: 10px; align-items: center; }
@@ -143,11 +143,17 @@ input.switch:checked::after { transform: translateX(20px); }
 /* A tick's tap area is 44 points square, though the circle itself stays small. */
 .hit { display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -6px -10px -10px; flex: none; cursor: pointer; }
 
-/* ---- Rows */
+/* ---- Rows
+   Every row keeps to the same lines, at any width and text size:
+   - its name is one line, and so is the value beside it, which is a word or two and never gives way;
+   - a conversation's title is at most two lines;
+   - the facts beneath (when, how long, where from) are one line, the place last, since it is what gets cut.
+   What needs a sentence belongs on the About page, a tap away, not in the row. */
+.one-line { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .item:last-child { border-bottom: 0; }
 .item.list-link { flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
-.item-title { font-weight: 700; overflow-wrap: anywhere; }
+.item-title { font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .item-text { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .item-text.done { color: var(--muted); }
@@ -156,11 +162,16 @@ input.switch:checked::after { transform: translateX(20px); }
 .state.failed { color: var(--warn); }
 .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 54px; padding: 8px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 .group > .line:last-child { border-bottom: 0; }
-.line > span:first-of-type:not(.disc, .plus, .blank), .line > .disc + span { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.line > svg { color: var(--muted); }
+.line > span:first-of-type:not(.disc, .plus, .blank), .line > .disc + span { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line > svg { flex: none; color: var(--muted); }
+/* When the phone's text size is turned up, the words take the space of the picture beside them. */
+@container (max-width: 17rem) { .line > svg:first-child { display: none !important; } }
 .line .disc { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
-button.line.ask-this > span { color: var(--accent); font-weight: 700; }
-.line .value { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+button.line.ask-this > span:first-of-type { color: var(--accent); font-weight: 700; white-space: normal; }
+.line .value { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+/* The one value that can be long is a folder's name: there the row's own name stays whole instead. */
+.line:has(> .long) > span:first-of-type { flex: 1 0 auto; }
+.line .value.long { flex: 0 1 auto; min-width: 0; }
 button.line { width: 100%; background: none; border-width: 0 0 1px; border-style: solid; border-color: var(--line); text-align: left; cursor: pointer; }
 button.line:disabled { opacity: 0.45; }
 button.line.danger { color: var(--rec); }
@@ -169,7 +180,7 @@ button.line.danger { color: var(--rec); }
 .choice select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .choice:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 12px; }
 .group > label.line.pick { justify-content: flex-start; align-items: center; cursor: pointer; }
-.line.pick > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 0; }
+.group > .line.pick > span { white-space: normal; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 0; }
 .swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); margin: 0 -14px; }
 .swipe:last-child { border-bottom: 0; }
 .swipe-front { position: relative; padding: 0 14px; background: var(--surface); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -177,7 +188,7 @@ button.line.danger { color: var(--rec); }
 .section.hint .swipe-front { background: var(--accent-soft); }
 /* Press and hold opens the app's own menu, so the phone's link preview is switched off on rows. */
 .swipe-front a { -webkit-touch-callout: none; }
-.swipe-action { position: absolute; top: 0; bottom: 0; border: 0; padding: 0 12px; color: #fff; font-weight: 600; cursor: pointer; }
+.swipe-action { position: absolute; top: 0; bottom: 0; border: 0; padding: 0 12px; color: #fff; font-size: 0.882rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .swipe-action.left { right: 0; text-align: right; }
 .swipe-action.right { left: 0; text-align: left; }
 .swipe-action.delete { background: var(--stop); }

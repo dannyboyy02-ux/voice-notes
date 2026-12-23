@@ -171,7 +171,7 @@ function Earlier({ list, onOpen, onRemove, onClose }: { list: SavedChat[]; onOpe
               <SwipeToDelete key={c.id} label={c.title} onDelete={() => onRemove(c.id)}>
                 <button className="item list-link" style={{ width: "100%", background: "none", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => onOpen(c)} data-testid="saved-chat">
                   <span>{c.title}</span>
-                  <span className="small muted">{when(c.updatedAt)}{c.noteTitle ? ` · ${c.noteTitle}` : ""}</span>
+                  <span className="small muted one-line">{when(c.updatedAt)}{c.noteTitle ? ` · ${c.noteTitle}` : ""}</span>
                 </button>
               </SwipeToDelete>
             ))}

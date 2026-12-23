@@ -41,7 +41,7 @@ function Row({ item, onToggle, onEdit, onChange }: { item: Item; onToggle: (i: I
       <div className="item-body">
         {/* Tap the wording to change it or its date. */}
         <button className={`item-text${done ? " done" : ""}`} onClick={() => onEdit(item)} aria-label={`Edit: ${item.text}`} data-testid="item-edit">{applyNames(item.text, readNames(item.recording?.speaker_names))}</button>
-        {parts.length > 0 && <div className="small muted">{parts.map((p, i) => <Fragment key={i}>{i > 0 && " · "}{p}</Fragment>)}</div>}
+        {parts.length > 0 && <div className="small muted one-line">{parts.map((p, i) => <Fragment key={i}>{i > 0 && " · "}{p}</Fragment>)}</div>}
       </div>
     </div>
     </SwipeItem>

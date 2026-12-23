@@ -459,7 +459,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Settings, in both looks
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByTestId("account-email")).toHaveText("daniel@example.com");
-  await expect(page.getByTestId("usage")).toContainText("4 recordings this month · 1 hr 20 min");
+  await expect(page.getByTestId("usage")).toHaveText("1 hr 20 min");
   // The explanations live on the About page now, not on Settings itself.
   await expect(page.getByText(/estimate|\$|Auto uses Claude Haiku|Audio is sent to AssemblyAI|Account id/)).toHaveCount(0);
   await shot(page, "10-settings");
@@ -1041,4 +1041,46 @@ test("a to-do is swiped to complete or delete it, and Settings changes what each
   await swipe(SURVEY, -260);
   await expect.poll(() => found(SURVEY).due_at).toBe(nine.toISOString());
   await expect(row(SURVEY)).toContainText("Tomorrow, 9:00 AM");
+});
+
+for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one line on a ${width}-point phone with ${size}-point text`, async ({ page }) => {
+  const db = await mockBackend(page);
+  // The longest things that happen: a month of meetings, a long folder name, notifications not switchable here.
+  db.recordings[0].duration_ms = 52_500_000;
+  db.folders.push({ id: "cccccccc-0000-4000-8000-000000000001", user_id: USER_ID, name: "Ohio inbound and storage trailers", created_at: new Date().toISOString() });
+  db.recordings.find((r) => r.id === REC.dock)!.folder_id = "cccccccc-0000-4000-8000-000000000001";
+  await page.addInitScript((px) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), size);
+  await page.setViewportSize({ width, height: 844 });
+  /** What spilled onto a second line, and, among the app's own words, what was cut short. */
+  const faults = (ownWords: boolean) => page.evaluate((ownWords) => {
+    const out: string[] = [];
+    for (const e of document.querySelectorAll<HTMLElement>(".line:not(.ask-this, .pick) > span, .one-line, .when, .btn, .text-btn, .count, .swipe-action, .section h2")) {
+      const words = document.createRange();
+      words.selectNodeContents(e);
+      const box = words.getBoundingClientRect();
+      if (!box.height) continue;
+      if (box.height > parseFloat(getComputedStyle(e).fontSize) * 1.9 && !e.querySelector("svg")) out.push(`two lines: ${e.textContent}`);
+      if (ownWords && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${e.textContent}`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth) out.push("wider than the screen");
+    return out;
+  }, ownWords);
+
+  await page.goto("/settings");
+  await page.getByLabel("Email").fill("me@example.com");
+  await page.getByLabel("Password").fill("pw");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("usage")).toHaveText(/14 hr/);
+  await expect(page.getByTestId("push-state")).toHaveText("Off");
+  expect(await faults(true)).toEqual([]);
+  // Why it is off is one tap away.
+  await page.getByTestId("push-state").click();
+  await expect(page.getByTestId("about-notifications")).toBeInViewport();
+  await expect(page.getByTestId("cost")).toContainText("$");
+  expect(await faults(true)).toEqual([]);
+  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "note-summary"]]) {
+    await page.goto(path);
+    await expect(page.getByTestId(ready).first()).toBeVisible();
+    expect(await faults(false)).toEqual([]);
+  }
 });

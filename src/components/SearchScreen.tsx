@@ -102,7 +102,7 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
                 {hits.map((h, i) => (
                   <Link key={i} className="item list-link" href={`/notes/${h.recording_id}${h.at_ms !== null ? `?t=${h.at_ms}` : ""}`} onClick={() => keepSearch(query)} data-testid="hit">
                     <span className="item-title">{h.title ?? "Untitled recording"}</span>
-                    <span className="small muted">{dayName(h.started_at)} · {KIND[h.kind] ?? h.kind}{h.at_ms !== null ? ` · ${runningClock(h.at_ms)}` : ""}</span>
+                    <span className="small muted one-line">{dayName(h.started_at)} · {KIND[h.kind] ?? h.kind}{h.at_ms !== null ? ` · ${runningClock(h.at_ms)}` : ""}</span>
                     <span className="small"><Snippet text={h.snippet} /></span>
                   </Link>
                 ))}

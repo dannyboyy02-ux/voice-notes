@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useApp } from "@/components/AppShell";
-import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
+import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
 import Voices from "@/components/Voices";
 import { disablePush, enablePush, type PushState } from "@/lib/client/push";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
@@ -15,8 +15,8 @@ import { QUIET_CHOICES, readQuietMinutes, saveQuietMinutes } from "@/lib/recorde
 type Usage = { seconds: number; count: number };
 const MODES: [ModelMode, string][] = [["auto", "Automatic"], ["best", "Best"], ["cheapest", "Cheapest"]];
 const THEMES: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["auto", "Automatic"]];
-/** What is said when notifications cannot be switched here. */
-const PUSH_LABEL: Partial<Record<PushState, string>> = { denied: "Off in iPhone Settings", unsupported: "Not available", "needs-install": "Home Screen only", "not-configured": "Not set up", "iphone-app": "Home Screen icon" };
+/** Where this app has the switch to offer. Anywhere else notifications are off for a reason About explains. */
+const CAN_SWITCH: PushState[] = ["on", "off"];
 const noSubscribe = () => () => {};
 const quietName = (m: number) => (m === 0 ? "Never" : m < 1 ? `${Math.round(m * 60)} sec` : `${m} min`);
 
@@ -94,22 +94,20 @@ export default function SettingsPage() {
     <>
       <div className="top"><h1>Settings</h1><Link className="btn" href="/notes" data-testid="done">Done</Link></div>
 
-      <section className="section" data-testid="usage">
+      <section className="section">
         <h2>Profile</h2>
         <div className="group">
-        <div className="line" style={{ minHeight: 72 }}>
-          <div className="avatar big" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</div>
-          <span>
-            <b data-testid="account-email">{email || "Signed in"}</b><br />
-            <span className="small muted" style={{ fontWeight: 400 }}>{usage ? `${usage.count} recording${usage.count === 1 ? "" : "s"} this month${usage.count ? ` · ${duration(usage.seconds)}` : ""}` : "\u00a0"}</span>
-          </span>
-        </div>
+          <div className="line" style={{ minHeight: 72 }}>
+            <div className="avatar big" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</div>
+            <span data-testid="account-email">{email || "Signed in"}</span>
+          </div>
         </div>
       </section>
 
       <section className="section">
         <h2>Recording</h2>
         <div className="group">
+          <div className="line"><MicIcon size={22} weight={1.8} /><span>This month</span><span className="value" data-testid="usage">{usage && (usage.count ? duration(usage.seconds) : "None")}</span></div>
           <Choice icon={<ClockIcon />} name="Stop after silence" value={String(quietNow)} testid="quiet-stop"
             // A value set some other way (the browser tests use seconds) still shows.
             options={[...new Set([...QUIET_CHOICES, quietNow])].sort((a, b) => a - b).map((m) => [String(m), quietName(m)])}
@@ -136,12 +134,14 @@ export default function SettingsPage() {
         <h2>App</h2>
         <div className="group">
           <Choice icon={<MoonIcon />} name="Appearance" value={theme ?? savedTheme} options={THEMES} testid="theme" onPick={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} />
-          <label className="line">
-            <BellIcon /><span>Notifications</span>
-            {push === "checking" ? null : PUSH_LABEL[push]
-              ? <span className="value" data-testid="push-state">{PUSH_LABEL[push]}</span>
-              : <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={switching} onChange={(e) => void switchPush(e.target.checked)} data-testid="push-toggle" />}
-          </label>
+          {push === "checking" || CAN_SWITCH.includes(push) ? (
+            <label className="line">
+              <BellIcon /><span>Notifications</span>
+              {push !== "checking" && <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={switching} onChange={(e) => void switchPush(e.target.checked)} data-testid="push-toggle" />}
+            </label>
+          ) : (
+            <Link className="line" href="/about#notifications"><BellIcon /><span>Notifications</span><span className="value" data-testid="push-state">Off<ChevronIcon /></span></Link>
+          )}
           <Choice icon={<BoltIcon size={22} weight={1.8} />} name="AI model" value={mode} options={MODES} testid="model-mode" onPick={(v) => void save({ model_mode: v as ModelMode })} />
         </div>
       </section>

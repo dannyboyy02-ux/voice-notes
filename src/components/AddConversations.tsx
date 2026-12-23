@@ -71,7 +71,7 @@ export default function AddConversations({ folder, onClose, onAdded }: { folder:
                   <input type="checkbox" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />
                   <span>
                     <span className="two-line">{r.title ?? "Untitled recording"}</span>
-                    <span className="small muted">
+                    <span className="small muted one-line">
                       {dateLabel(r.started_at)}
                       {r.duration_ms ? ` · ${duration(r.duration_ms / 1000)}` : ""}
                       {r.folder_id && names[r.folder_id] ? ` · ${names[r.folder_id]}` : ""}

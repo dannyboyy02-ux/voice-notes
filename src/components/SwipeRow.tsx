@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-const OPEN = 92;
+const OPEN = 104;
 
 const HOLD_MS = 500;
 
