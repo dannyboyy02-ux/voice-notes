@@ -5,10 +5,12 @@ import { useLive } from "@/lib/client/use-live";
 import { isHomeScreenApp } from "@/lib/client/standalone";
 import { useApp } from "@/components/AppShell";
 import { useRecorder } from "@/components/RecorderProvider";
+import ElsewhereCard from "@/components/ElsewhereCard";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
 import { useRecordedMs } from "@/components/TabBar";
 import { duration, megabytes, runningClock } from "@/lib/format";
 import { readAwayResult } from "@/lib/recorder/away";
+import { recordingElsewhere } from "@/lib/recorder/tabs";
 import { deleteSession, patchSession, type LocalSession } from "@/lib/recorder/store";
 
 const AWAY_HINT = {
@@ -26,7 +28,7 @@ function awayHint(): string {
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
-  const { view, recording, paused, engaged, error, notice, local, progress, upload, refreshLocal, changed } = useRecorder();
+  const { view, recording, paused, engaged, elsewhere, error, notice, local, progress, upload, refreshLocal, changed } = useRecorder();
   const recorded = useRecordedMs();
   const [recent, setRecent] = useState<ConversationRow[]>([]);
 
@@ -49,17 +51,20 @@ export default function RecordPage() {
   useLive(refresh, busy ? 3000 : null);
 
   const recover = async (s: LocalSession) => {
+    // Checked again at the tap: taking a recording that is still running would lose the rest of it.
+    if (await recordingElsewhere()) return refreshLocal();
     await patchSession(s.id, { state: "stopped", durationMs: Math.max(0, s.lastChunkAt - new Date(s.startedAt).getTime()), note: "Recovered after the app closed while recording." });
     await refreshLocal();
     void upload(s.id);
   };
 
-  // "Unfinished" means left over from an earlier launch, never the recording that is in progress or still saving.
-  const orphans = local.filter((s) => s.state === "recording" && !engaged);
+  // "Unfinished" means left over from an earlier launch, never the recording that is in progress or still saving, here or in another tab.
+  const orphans = local.filter((s) => s.state === "recording" && !engaged && elsewhere === false);
   const pending = local.filter((s) => s.state !== "recording");
 
   return (
     <>
+      {elsewhere && !engaged && <ElsewhereCard session={local.filter((s) => s.state === "recording").at(-1)} />}
       {orphans.map((s) => (
         <div className="card" key={s.id} data-testid="recover">
           <h2>Unfinished recording found</h2>

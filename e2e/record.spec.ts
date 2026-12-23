@@ -231,6 +231,50 @@ test("recovers a recording after the app is closed mid-recording", async ({ page
   expect(mock.uploadedBytes).toBe(mock.uploadLength);
 });
 
+test("a second tab shows a running recording as running, cannot disturb it, and can finish it", async ({ page, context }) => {
+  const mock = await mockBackend(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+
+  const second = await context.newPage();
+  const mock2 = await mockBackend(second);
+  await second.goto("/");
+  await expect(second.getByTestId("elsewhere")).toContainText("Still recording in another tab");
+  await expect(second.getByTestId("recover")).toHaveCount(0);
+  await second.getByTestId("record-button").click();
+  await expect(second.getByTestId("rec-notice")).toContainText("Another tab is already recording");
+  await expect(second.getByTestId("bar-timer")).toHaveCount(0);
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+
+  await second.getByRole("button", { name: "Finish and save" }).click();
+  await expect(page.getByTestId("bar-timer")).toHaveCount(0, { timeout: 10_000 });
+  await expect(second.getByTestId("elsewhere")).toHaveCount(0, { timeout: 10_000 });
+  // Sent once, by whichever tab got there first, and nothing is left behind in either.
+  await expect.poll(() => mock.rows.length + mock2.rows.length, { timeout: 20_000 }).toBe(1);
+  for (const p of [page, second]) {
+    await expect(p.getByTestId("local-session")).toHaveCount(0);
+    await expect(p.getByTestId("recover")).toHaveCount(0);
+  }
+  const sent = mock.rows.length ? mock : mock2;
+  expect(sent.uploadedBytes).toBe(sent.uploadLength);
+});
+
+test("when the recording tab is closed, the other tab offers to recover it", async ({ page, context }) => {
+  await mockBackend(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  const second = await context.newPage();
+  const mock2 = await mockBackend(second);
+  await second.goto("/");
+  await expect(second.getByTestId("elsewhere")).toBeVisible();
+  await page.close();
+  await expect(second.getByTestId("recover")).toContainText("Unfinished recording found", { timeout: 10_000 });
+  await second.getByRole("button", { name: "Recover and upload" }).click();
+  await expect.poll(() => mock2.rows.length, { timeout: 20_000 }).toBe(1);
+});
+
 test("Zeus answers a question and keeps the conversation on screen", async ({ page }) => {
   await mockBackend(page);
   await page.goto("/zeus");
