@@ -32,7 +32,7 @@ test.describe("security headers", () => {
       const h = res.headers();
       expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
       // Only this site and the Supabase project the app is built for may be contacted.
-      expect(h["content-security-policy"]).toContain("connect-src 'self' https://mock-project.supabase.test;");
+      expect(h["content-security-policy"]).toContain("connect-src 'self' https://mock-project.supabase.test wss://mock-project.supabase.test;");
       expect(h["x-frame-options"]).toBe("DENY");
       expect(h["x-content-type-options"]).toBe("nosniff");
       expect(h["referrer-policy"]).toBe("strict-origin-when-cross-origin");

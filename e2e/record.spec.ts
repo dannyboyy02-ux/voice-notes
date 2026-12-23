@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 
 const SUPABASE = "https://mock-project.supabase.test";
 const USER_ID = "11111111-2222-4333-8444-555555555555";
@@ -260,22 +260,112 @@ test("a second tab shows a running recording as running, cannot disturb it, and 
   expect(sent.uploadedBytes).toBe(sent.uploadLength);
 });
 
-test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
-  await mockBackend(page);
+/** Makes a page behave as the app opened from its iPhone Home Screen icon, and keeps the Safari addresses it opens. */
+async function homeScreenApp(page: Page) {
   await page.addInitScript(() => {
+    const w = window as unknown as { opened: string[]; away: (h: boolean) => void };
+    let hidden = false;
     Object.defineProperty(navigator, "standalone", { get: () => true });
     Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" });
-    (window as unknown as { opened: string[] }).opened = [];
+    Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
+    w.away = (h) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); };
+    w.opened = [];
     document.addEventListener("click", (e) => {
       const href = (e.target as HTMLAnchorElement).href;
-      if (typeof href === "string" && href.startsWith("x-safari-")) { e.preventDefault(); (window as unknown as { opened: string[] }).opened.push(href); }
+      if (typeof href === "string" && href.startsWith("x-safari-")) { e.preventDefault(); w.opened.push(href); }
     }, true);
   });
+}
+
+/** Stands in for Supabase Realtime: passes broadcasts between the pages that joined the same channel. */
+function realtimeHub() {
+  const joined: { ws: WebSocketRoute; topic: string }[] = [];
+  const passed: { event: string; payload: unknown }[] = [];
+  const attach = (page: Page) => page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    ws.onClose(() => { for (let i = joined.length - 1; i >= 0; i--) if (joined[i].ws === ws) joined.splice(i, 1); });
+    ws.onMessage((raw) => {
+      if (typeof raw === "string") {
+        const [joinRef, ref, topic, event] = JSON.parse(raw) as string[];
+        if (event === "phx_join") joined.push({ ws, topic });
+        ws.send(JSON.stringify([joinRef, ref, topic, "phx_reply", { status: "ok", response: event === "phx_join" ? { postgres_changes: [] } : {} }]));
+        return;
+      }
+      // Broadcasts are sent in a packed form: seven length bytes, then the names, then the message.
+      const [, a, b, c, d, e] = raw;
+      let at = 7 + a + b;
+      const text = (n: number) => { const t = raw.subarray(at, at + n).toString(); at += n; return t; };
+      const topic = text(c), event = text(d);
+      at += e;
+      const payload = JSON.parse(raw.subarray(at).toString()) as unknown;
+      passed.push({ event, payload });
+      for (const j of joined) if (j.ws !== ws && j.topic === topic) j.ws.send(JSON.stringify([null, null, topic, "broadcast", { type: "broadcast", event, payload }]));
+    });
+  });
+  return { attach, passed };
+}
+
+test("the app shows and steers the recording that Safari makes, and lists it when it is sent", async ({ page, browser }) => {
+  const hub = realtimeHub();
+  // Separate storage, as on iPhone.
+  const other = await browser.newContext({ permissions: ["microphone"], viewport: { width: 390, height: 844 } });
+  const safari = await other.newPage();
+  await mockBackend(page);
+  const mock = await mockBackend(safari);
+  await hub.attach(page);
+  await hub.attach(safari);
+  await homeScreenApp(page);
+  await signIn(page);
+  await signIn(safari);
+  await expect(safari.getByTestId("record-button")).toBeVisible();
+
+  await page.getByTestId("record-button").click();
+  const address = await page.evaluate(() => (window as unknown as { opened: string[] }).opened[0]);
+  await page.evaluate(() => (window as unknown as { away: (h: boolean) => void }).away(true));
+  await safari.goto("about:blank");
+  await safari.goto(address.replace("x-safari-", ""));
+  await expect(safari.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
+  await expect(safari.getByText("You can go back to the Voice Notes app now")).toBeVisible();
+  expect(new URL(safari.url()).hash).toBe("");
+
+  // Back in the app: the same recording, with the same clock and buttons.
+  await page.evaluate(() => (window as unknown as { away: (h: boolean) => void }).away(false));
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
+  await expect(page.getByText("Recording in Safari.")).toBeVisible();
+  await expect.poll(async () => Math.abs((await seconds(page)) - (await seconds(safari)))).toBeLessThanOrEqual(1);
+  await page.getByTestId("record-button").click();
+  await expect(safari.getByTestId("bar-timer")).toContainText("Paused");
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  await page.getByTestId("record-button").click();
+  await expect(safari.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+
+  // Closed and opened again, the app finds the recording.
+  await page.reload();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
+  await page.waitForTimeout(2500);
+
+  await page.getByTestId("stop-button").click();
+  await expect(safari.getByTestId("bar-timer")).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByTestId("bar-timer")).toHaveCount(0, { timeout: 10_000 });
+  await expect.poll(() => mock.rows.length, { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("voice-notes-safari")), { timeout: 10_000 }).toBeNull();
+  await expect(page.getByTestId("rec-notice")).toHaveCount(0);
+  await expect.poll(() => safari.evaluate(() => navigator.mediaSession.metadata?.title ?? null)).toBeNull();
+
+  // Only the recorder's state and button presses passed between them.
+  const kinds = new Set(hub.passed.map((m) => (m.payload as { kind?: string; ask?: string }).kind ?? (m.payload as { ask: string }).ask));
+  expect([...kinds].sort()).toEqual(["done", "pause", "recording", "resume", "sending", "state", "stop"]);
+  await other.close();
+});
+
+test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
+  await mockBackend(page);
+  await homeScreenApp(page);
   await signIn(page);
   await page.getByTestId("record-button").click();
   const opened = await page.evaluate(() => (window as unknown as { opened: string[] }).opened);
   expect(opened).toHaveLength(1);
-  expect(opened[0]).toMatch(/^x-safari-http:\/\/localhost:3100\/\?record=\d{13}$/);
+  expect(opened[0]).toMatch(/^x-safari-http:\/\/localhost:3100\/\?record=\d{13}#[0-9a-f-]{36}$/);
   await expect(page.getByTestId("bar-timer")).toHaveCount(0); // nothing is recorded in this window
 
   await expect(page.getByTestId("safari-failed")).toBeVisible({ timeout: 5000 });

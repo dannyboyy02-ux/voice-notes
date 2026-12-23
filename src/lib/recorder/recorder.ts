@@ -73,6 +73,9 @@ export class Recorder {
     private quietStopMs = 0,
   ) {}
 
+  /** Sends the current state to whoever is listening. */
+  report(): void { this.emit(); }
+
   private emit() {
     const p = this.part;
     this.onView({
