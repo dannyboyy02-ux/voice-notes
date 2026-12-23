@@ -260,13 +260,13 @@ test("a second tab shows a running recording as running, cannot disturb it, and 
   expect(sent.uploadedBytes).toBe(sent.uploadLength);
 });
 
-/** Makes a page behave as the app opened from its iPhone Home Screen icon, and keeps the Safari addresses it opens. */
-async function homeScreenApp(page: Page) {
-  await page.addInitScript(() => {
+/** Makes a page behave as the app opened from its iPhone Home Screen icon (or as the iPhone app), and keeps the Safari addresses it opens. */
+async function homeScreenApp(page: Page, iPhoneApp = false) {
+  await page.addInitScript((iPhoneApp) => {
     const w = window as unknown as { opened: string[]; away: (h: boolean) => void };
     let hidden = false;
-    Object.defineProperty(navigator, "standalone", { get: () => true });
-    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" });
+    Object.defineProperty(navigator, "standalone", { get: () => !iPhoneApp });
+    Object.defineProperty(navigator, "userAgent", { get: () => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)${iPhoneApp ? " VoiceNotesApp/1" : ""}` });
     Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
     w.away = (h) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); };
     w.opened = [];
@@ -274,7 +274,7 @@ async function homeScreenApp(page: Page) {
       const href = (e.target as HTMLAnchorElement).href;
       if (typeof href === "string" && href.startsWith("x-safari-")) { e.preventDefault(); w.opened.push(href); }
     }, true);
-  });
+  }, iPhoneApp);
 }
 
 /** Stands in for Supabase Realtime: passes broadcasts between the pages that joined the same channel. */
@@ -360,10 +360,8 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
 
 test("the iPhone app records in place, never through Safari, and keeps its band up until the upload is done", async ({ page }) => {
   const mock = await mockBackend(page);
-  await homeScreenApp(page);
+  await homeScreenApp(page, true);
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, "standalone", { get: () => false });
-    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) VoiceNotesApp/1" });
     const w = window as unknown as { titles: string[] };
     w.titles = [];
     const media = Object.getOwnPropertyDescriptor(MediaSession.prototype, "metadata")!;
