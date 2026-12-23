@@ -1,5 +1,6 @@
 #if SELFTEST
 import UIKit
+import UserNotifications
 import WebKit
 
 /// Built only by .github/workflows/ios.yml, never into the app on a phone.
@@ -24,6 +25,7 @@ enum SelfTest {
         config.userContentController.add(Listener(), name: "selftest")
         config.userContentController.addUserScript(WKUserScript(source: reminders ? reminderScript : script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if !reminders { Task { await run() } }
+        if reminders { UNUserNotificationCenter.current().getNotificationSettings { let status = $0.authorizationStatus.rawValue; Task { @MainActor in write("asked directly: \(status)") } } }
     }
 
     private static func run() async {
