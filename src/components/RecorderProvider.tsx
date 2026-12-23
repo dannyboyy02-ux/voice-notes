@@ -6,7 +6,9 @@ import { Recorder, minutesLabel, type RecorderView } from "@/lib/recorder/record
 import { LockBand } from "@/lib/recorder/lock-band";
 import { audioKind, importProblem, importStartedAt } from "@/lib/import";
 import { deleteSession, getSession, listSessions, putChunk, putSession, type LocalSession } from "@/lib/recorder/store";
+import { holdRecordingLock, onAskedToFinish, recordingElsewhere, whileUploading } from "@/lib/recorder/tabs";
 import { uploadSession } from "@/lib/recorder/upload";
+import { useLive } from "@/lib/client/use-live";
 
 type RecorderApi = {
   view: RecorderView | null;
@@ -14,6 +16,8 @@ type RecorderApi = {
   paused: boolean;
   /** True from the tap on the microphone until the recording has fully finished saving. */
   engaged: boolean;
+  /** True while another tab of the app is recording. Null until that is known. */
+  elsewhere: boolean | null;
   error: string;
   /** Something worth saying that is not an error, such as a recording too short to keep. Cleared when the next one starts. */
   notice: string;
@@ -72,14 +76,22 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [changed, setChanged] = useState(0);
   const [engaged, setEngaged] = useState(false);
+  const [elsewhere, setElsewhere] = useState<boolean | null>(null);
+  const elsewhereNow = useRef(false);
 
-  const refreshLocal = useCallback(async () => { setLocal(await listSessions().catch(() => [])); }, []);
+  const refreshLocal = useCallback(async () => {
+    const other = await recordingElsewhere();
+    const sessions = await listSessions().catch(() => []);
+    elsewhereNow.current = other;
+    setElsewhere(other);
+    setLocal(sessions);
+  }, []);
 
   const upload = useCallback(async (id: string) => {
     if (uploading.current.has(id)) return;
     uploading.current.add(id);
     try {
-      await uploadSession(id, (f) => setProgress((p) => ({ ...p, [id]: f })));
+      await whileUploading(id, () => uploadSession(id, (f) => setProgress((p) => ({ ...p, [id]: f }))));
     } catch {
       // The session keeps its audio and shows the reason with an Upload button.
     } finally {
@@ -115,24 +127,43 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   useEffect(() => {
     let live = true;
     (async () => {
+      await refreshLocal();
       const sessions = await listSessions().catch(() => []);
       if (!live) return;
-      setLocal(sessions);
       for (const s of sessions) if (s.state === "stopped" || s.state === "uploading") void upload(s.id);
     })();
     const onOnline = () => listSessions().then((all) => all.filter((s) => s.state === "stopped").forEach((s) => void upload(s.id)));
     window.addEventListener("online", onOnline);
     return () => { live = false; window.removeEventListener("online", onOnline); };
-  }, [upload]);
+  }, [upload, refreshLocal]);
+
+  // While another tab records, follow it. Once it has finished, see its upload through from here as well:
+  // whichever tab gets there first does the work, and this one then knows to reload its lists.
+  const follow = useCallback(async () => {
+    const was = elsewhereNow.current;
+    await refreshLocal();
+    if (!was || elsewhereNow.current) return;
+    setNotice("");
+    for (const s of await listSessions().catch(() => [])) if (s.state !== "recording") void upload(s.id);
+    setChanged((n) => n + 1);
+  }, [refreshLocal, upload]);
+  useLive(follow, elsewhere ? 2000 : null);
+  useEffect(() => onAskedToFinish(() => void recorder.current?.stop()), []);
 
   const start = useCallback(async () => {
     // One recorder at a time: a tap while the last recording is still saving is ignored.
     if (recorder.current) return;
+    // iPhone gives the microphone to one tab at a time, so starting here would cut the other recording off.
+    if (elsewhereNow.current) {
+      setNotice("Another tab is already recording. Finish that one first.");
+      return;
+    }
     setError("");
     setNotice("");
     setEngaged(true);
     const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
     lockBand.begin();
+    const letGo = holdRecordingLock();
     // Updates are accepted only from the recorder that is current, so a late message from a
     // recording that has just ended can never disturb the next one.
     // Read at the start of each recording, so a change in Settings applies to the next one.
@@ -163,9 +194,11 @@ export default function RecorderProvider({ userId, children }: { userId: string;
               setNotice("That was under 2 seconds, so nothing was saved.");
             }
           }
+          for (const id of keep) void upload(id);
+          // Other tabs look at what is left on the phone from here on, so a stray tap is already gone by now.
+          if (ended) letGo();
           await refreshLocal();
           setChanged((n) => n + 1);
-          for (const id of keep) void upload(id);
         })();
       },
       undefined,
@@ -176,6 +209,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       await r.start();
     } catch (e) {
       lockBand.end();
+      letGo();
       if (recorder.current === r) recorder.current = null;
       setEngaged(false);
       const name = (e as Error).name;
@@ -191,7 +225,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const active = view?.recording ?? false;
 
   return (
-    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, error, notice, start, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
+    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, elsewhere, error, notice, start, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
       {children}
     </Ctx.Provider>
   );
