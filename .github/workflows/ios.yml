@@ -10,7 +10,10 @@ permissions:
 jobs:
   # Temporary, in place of the full test while finding out where the reminders answer gets stuck. The full test comes back before merging.
   look:
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix: { mac: [xcode-27, macos-26] }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
