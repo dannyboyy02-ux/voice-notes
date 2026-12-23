@@ -7,15 +7,19 @@ import { useRecorder } from "@/components/RecorderProvider";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
 import { useRecordedMs } from "@/components/TabBar";
 import { duration, megabytes, runningClock } from "@/lib/format";
-import PocketScreen from "@/components/PocketScreen";
 import { readAwayResult } from "@/lib/recorder/away";
 import { deleteSession, patchSession, type LocalSession } from "@/lib/recorder/store";
+
+const AWAY_HINT = {
+  kept: "Recording carries on when this phone is locked or another app is open.",
+  lost: "Locking this phone turns the microphone off. The recording waits until you come back.",
+  unknown: "You can lock the phone. If iPhone turns the microphone off, the recording waits until you come back.",
+};
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
   const { view, recording, paused, engaged, error, notice, local, progress, upload, refreshLocal, changed } = useRecorder();
   const recorded = useRecordedMs();
-  const [pocket, setPocket] = useState(false);
   const [recent, setRecent] = useState<ConversationRow[]>([]);
 
   const refresh = useCallback(async () => {
@@ -48,7 +52,6 @@ export default function RecordPage() {
 
   return (
     <>
-      {pocket && <PocketScreen onClose={() => setPocket(false)} />}
       {orphans.map((s) => (
         <div className="card" key={s.id} data-testid="recover">
           <h2>Unfinished recording found</h2>
@@ -79,13 +82,10 @@ export default function RecordPage() {
               {paused
                 ? "Paused. Tap the microphone to carry on, or the red square to finish."
                 // Read each time it is shown: the answer is measured on this phone, and an iPhone update can change it.
-                : readAwayResult() === "kept"
-                  ? "Recording carries on when this phone is locked or another app is open."
-                  : "To put the phone away, use Pocket Screen. If you lock it, iPhone may turn the microphone off until you return."}
+                : AWAY_HINT[readAwayResult() ?? "unknown"]}
               {!paused && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
             </p>
             {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}
-            {!paused && <button className="btn secondary" onClick={() => setPocket(true)} data-testid="pocket-open">Pocket Screen</button>}
           </>
         ) : null}
         {error && <div className="banner rec">{error}</div>}

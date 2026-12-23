@@ -34,7 +34,7 @@ export default function AboutPage() {
         <ul>
           <li>Tap the blue microphone to start recording, from any screen. Tap it again to pause; tap the red square to finish.</li>
           <li>Audio is saved on this phone every few seconds, so nothing is lost if the app closes. It uploads when you stop.</li>
-          <li>To put the phone away while recording, tap <b>Pocket Screen</b>: a lock screen with the time and the recording clock, where only a touch and hold on Pause, Unlock or Stop does anything. Do not press the side button.</li>
+          <li>While you record, iPhone&apos;s own lock screen shows the recording, with buttons to pause and resume it. To finish, unlock and tap the red square.</li>
           <li>If you lock the phone or switch apps, iPhone decides whether the microphone stays on. If it goes off, the recording waits and carries on in the same conversation when you come back (within 10 minutes), and tells you how much was missed.</li>
           <li>A recording stopped within 2 seconds is treated as a stray tap and is not kept.</li>
           <li>After the app has been fully closed, iPhone asks for the microphone again. Leaving the app open in the background avoids the question.</li>

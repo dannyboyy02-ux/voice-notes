@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { readQuietMinutes } from "@/lib/recorder/quiet";
 import { Recorder, minutesLabel, type RecorderView } from "@/lib/recorder/recorder";
+import { LockBand } from "@/lib/recorder/lock-band";
 import { audioKind, importProblem, importStartedAt } from "@/lib/import";
 import { deleteSession, getSession, listSessions, putChunk, putSession, type LocalSession } from "@/lib/recorder/store";
 import { uploadSession } from "@/lib/recorder/upload";
@@ -130,13 +131,19 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     setError("");
     setNotice("");
     setEngaged(true);
+    const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
+    lockBand.begin();
     // Updates are accepted only from the recorder that is current, so a late message from a
     // recording that has just ended can never disturb the next one.
     // Read at the start of each recording, so a change in Settings applies to the next one.
     const quietMs = readQuietMinutes() * 60_000;
     const r: Recorder = new Recorder(
       userId,
-      (v) => { if (recorder.current === r) setView(v); },
+      (v) => {
+        if (recorder.current !== r) return;
+        setView(v);
+        if (v.recording) lockBand.show(v); else lockBand.end();
+      },
       (ids, reason) => {
         const ended = !r.active && recorder.current === r;
         if (ended && reason === "quiet") setNotice(`Recording stopped by itself after ${minutesLabel(quietMs)} with no talking. Everything was saved.`);
@@ -168,6 +175,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     try {
       await r.start();
     } catch (e) {
+      lockBand.end();
       if (recorder.current === r) recorder.current = null;
       setEngaged(false);
       const name = (e as Error).name;
