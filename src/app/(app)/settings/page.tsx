@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useApp } from "@/components/AppShell";
-import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MoonIcon, PickIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
+import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
 import Voices from "@/components/Voices";
 import { disablePush, enablePush, type PushState } from "@/lib/client/push";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
 import { duration } from "@/lib/format";
 import type { ModelMode } from "@/lib/models";
+import { readSwipe, saveSwipe, SWIPE_CHOICES, SWIPE_DEFAULTS, type SwipeAction, type SwipeSide } from "@/lib/swipes";
 import { QUIET_CHOICES, readQuietMinutes, saveQuietMinutes } from "@/lib/recorder/quiet";
 
 type Usage = { seconds: number; count: number };
@@ -36,6 +37,9 @@ export default function SettingsPage() {
   const { db, userId, email, trash, voiceRecognition, push, setPush, notify } = useApp();
   const savedTheme = useSyncExternalStore(noSubscribe, readTheme, () => "dark" as Theme);
   const savedQuiet = useSyncExternalStore(noSubscribe, readQuietMinutes, () => 10);
+  const savedRight = useSyncExternalStore(noSubscribe, () => readSwipe("right"), () => SWIPE_DEFAULTS.right);
+  const savedLeft = useSyncExternalStore(noSubscribe, () => readSwipe("left"), () => SWIPE_DEFAULTS.left);
+  const [swipes, setSwipes] = useState<Partial<Record<SwipeSide, SwipeAction>>>({});
   const [quiet, setQuiet] = useState<number | null>(null);
   const [theme, setTheme] = useState<Theme | null>(null);
   const [mode, setMode] = useState<ModelMode>("auto");
@@ -83,6 +87,7 @@ export default function SettingsPage() {
     if (next) setPush(next);
     else notify("Could not change notifications. Check the connection.");
   };
+  const pickSwipe = (side: SwipeSide) => (v: string) => { saveSwipe(side, v as SwipeAction); setSwipes((s) => ({ ...s, [side]: v as SwipeAction })); };
   const quietNow = quiet ?? savedQuiet;
 
   return (
@@ -116,6 +121,18 @@ export default function SettingsPage() {
       <Voices />
 
       <section className="section">
+        <h2>To-Dos</h2>
+        <div className="group">
+          <Choice icon={<SwipeRightIcon />} name="Swipe right" value={swipes.right ?? savedRight} options={SWIPE_CHOICES} testid="swipe-right" onPick={pickSwipe("right")} />
+          <Choice icon={<SwipeLeftIcon />} name="Swipe left" value={swipes.left ?? savedLeft} options={SWIPE_CHOICES} testid="swipe-left" onPick={pickSwipe("left")} />
+          <label className="line">
+            <TodoIcon size={22} weight={1.8} /><span>Apple Reminders</span>
+            <input type="checkbox" role="switch" className="switch" checked={apple} onChange={(e) => save({ apple_reminders: e.target.checked })} data-testid="apple-toggle" />
+          </label>
+        </div>
+      </section>
+
+      <section className="section">
         <h2>App</h2>
         <div className="group">
           <Choice icon={<MoonIcon />} name="Appearance" value={theme ?? savedTheme} options={THEMES} testid="theme" onPick={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} />
@@ -124,10 +141,6 @@ export default function SettingsPage() {
             {push === "checking" ? null : PUSH_LABEL[push]
               ? <span className="value" data-testid="push-state">{PUSH_LABEL[push]}</span>
               : <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={switching} onChange={(e) => void switchPush(e.target.checked)} data-testid="push-toggle" />}
-          </label>
-          <label className="line">
-            <TodoIcon size={22} weight={1.8} /><span>Apple Reminders</span>
-            <input type="checkbox" role="switch" className="switch" checked={apple} onChange={(e) => save({ apple_reminders: e.target.checked })} data-testid="apple-toggle" />
           </label>
           <Choice icon={<BoltIcon size={22} weight={1.8} />} name="AI model" value={mode} options={MODES} testid="model-mode" onPick={(v) => void save({ model_mode: v as ModelMode })} />
         </div>

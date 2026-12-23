@@ -11,6 +11,7 @@ import { useRecorder } from "@/components/RecorderProvider";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { BackIcon, MoreIcon } from "@/components/icons";
 import ItemEditor from "@/components/ItemEditor";
+import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
 import { api } from "@/lib/client/supabase";
@@ -21,6 +22,7 @@ import { explainFailure } from "@/lib/pipeline/explain";
 import { statusLabel } from "@/lib/pipeline/steps";
 import { currentLine, sourcesFor } from "@/lib/playback";
 import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
+import { undoValues } from "@/lib/swipes";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
 // The chat is loaded only when its tab is opened, so a conversation opens without it.
@@ -45,7 +47,7 @@ function useBack() {
  * conversation alone). The audio player floats above the bottom bar.
  */
 function Note() {
-  const { db, merging, notify } = useApp();
+  const { db, merging, notify, refreshOverdue } = useApp();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const back = useBack();
@@ -160,12 +162,14 @@ function Note() {
     if (error) return notify(error.message.includes("permission") ? "Renaming needs the newest database script. Run supabase/setup.sql once." : `Could not rename it: ${error.message}`);
     setRec((r) => (r ? { ...r, title: clean } : r));
   };
-  const toggle = async (i: Item) => {
-    const state = i.state === "done" ? "active" : "done";
-    setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state } : x)));
-    const { error } = await db.from("items").update({ state }).eq("id", i.id);
-    if (error) { notify("That change did not save. Check the connection and try again."); setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state: i.state } : x))); }
+  const change = async (i: Item, values: Partial<Item>) => {
+    const show = (v: Partial<Item>) => setItems((list) => list.map((x) => (x.id === i.id ? { ...x, ...v } : x)));
+    show(values);
+    const { error } = await db.from("items").update(values).eq("id", i.id);
+    if (error) { notify("That change did not save. Check the connection and try again."); show(undoValues(i, values)); }
+    refreshOverdue();
   };
+  const toggle = (i: Item) => change(i, { state: i.state === "done" ? "active" : "done" });
 
   /** What is only suggested is told apart by its color and its button, so it has no heading of its own. */
   const group = (title: string, list: Item[], hint = false) =>
@@ -174,7 +178,8 @@ function Note() {
         {!hint && <SectionHead title={title}>{list.length}</SectionHead>}
         <div className="group">
           {list.map((i) => (
-            <div className="item" key={i.id}>
+            <SwipeItem key={i.id} item={i} onChange={(values) => change(i, values)} onEdit={() => setEditing(i)}>
+            <div className="item">
               {i.state !== "suggested" && <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>}
               <div className="item-body">
                 <button className={`item-text${i.state === "done" ? " done" : ""}`} onClick={() => setEditing(i)} aria-label={`Edit: ${i.text}`} data-testid="item-edit">{applyNames(i.text, names)}</button>
@@ -183,6 +188,7 @@ function Note() {
               </div>
               {i.state === "suggested" && <button className="btn small secondary" onClick={() => setEditing(i)}>{i.type === "reminder" ? "Set Date" : "Review"}</button>}
             </div>
+            </SwipeItem>
           ))}
         </div>
       </section>
@@ -230,7 +236,7 @@ function Note() {
       {tab === "summary" && (
         <>
           {(rec.summary || !processing) && <div className="group">{rec.summary ? <p className="summary" data-testid="note-summary">{applyNames(rec.summary, names)}</p> : <p className="summary muted">No summary</p>}</div>}
-          {group("To-Dos", items.filter((i) => i.state !== "suggested"))}
+          {group("To-Dos", items.filter((i) => i.state === "active" || i.state === "done"))}
           {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"), true)}
           {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"), true)}
           {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">Audio no longer kept</p>}

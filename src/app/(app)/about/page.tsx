@@ -120,6 +120,7 @@ export default function AboutPage() {
       <section className="card about" data-testid="about-items">
         <h2>To-Dos</h2>
         <ul>
+          <li>Swipe a to-do right to complete it or left to delete it. A short swipe shows the button; a long one does it at once. Settings &gt; To-Dos changes what each direction does: Done, Tomorrow, Set Date, Delete or Off. Tomorrow keeps the time it had, or uses 9 AM.</li>
           <li>A to-do or reminder you tick moves to Done today and stays there until midnight. Untick it to open it again.</li>
           <li>After that it is kept, not deleted: <b>Show Earlier</b> at the foot of To-Dos lists everything completed before today. Items from a recording also stay, ticked, inside that conversation and in search, and Zeus can still see them.</li>
           <li>With Apple Reminders on in Settings, To-Dos has a button that sends open items there. Items you send are marked, and do not also alert in this app. It needs one Shortcut, made once in the Shortcuts app: name it exactly <b>{APPLE_SHORTCUT_NAME}</b>; add &quot;Get Dictionary from Input&quot; with Shortcut Input; add &quot;Repeat with Each&quot;; inside it add &quot;Add New Reminder&quot; with Repeat Item&apos;s title, its notes, and its due as the alert time.</li>

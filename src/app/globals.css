@@ -156,7 +156,7 @@ input.switch:checked::after { transform: translateX(20px); }
 .state.failed { color: var(--warn); }
 .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 54px; padding: 8px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 .group > .line:last-child { border-bottom: 0; }
-.line > span:first-of-type:not(.disc), .line > .disc + span { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.line > span:first-of-type:not(.disc, .plus, .blank), .line > .disc + span { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .line > svg { color: var(--muted); }
 .line .disc { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 button.line.ask-this > span { color: var(--accent); font-weight: 700; }
@@ -174,14 +174,25 @@ button.line.danger { color: var(--rec); }
 .swipe:last-child { border-bottom: 0; }
 .swipe-front { position: relative; padding: 0 14px; background: var(--surface); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .swipe-front .item { border-bottom: 0; }
+.section.hint .swipe-front { background: var(--accent-soft); }
 /* Press and hold opens the app's own menu, so the phone's link preview is switched off on rows. */
 .swipe-front a { -webkit-touch-callout: none; }
-.swipe-delete { position: absolute; top: 0; right: 0; bottom: 0; width: 92px; border: 0; background: var(--stop); color: #fff; font-weight: 600; cursor: pointer; }
+.swipe-action { position: absolute; top: 0; bottom: 0; border: 0; padding: 0 12px; color: #fff; font-weight: 600; cursor: pointer; }
+.swipe-action.left { right: 0; text-align: right; }
+.swipe-action.right { left: 0; text-align: left; }
+.swipe-action.delete { background: var(--stop); }
+.swipe-action.done { background: #1f7a45; }
+.swipe-action.date { background: var(--slate); }
 .swipe-front .with-action { display: flex; align-items: center; gap: 8px; }
 .swipe-front .with-action > :first-child { flex: 1; min-width: 0; }
-.new-item { display: flex; align-items: center; gap: 12px; min-height: 54px; }
-.new-item svg { color: var(--accent); }
-.new-item input { flex: 1; min-width: 0; height: 44px; border: 0; padding: 0; background: none; outline-offset: 4px; }
+.new-item { display: flex; align-items: center; gap: 12px; min-height: 54px; scroll-margin-top: calc(80px + env(safe-area-inset-top, 0px)); }
+.new-item input { scroll-margin-top: inherit; }
+/* The plus is the button; its words only name it. Tapped, it gives way to the empty circle of the to-do being written. */
+.new-item .plus { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 -3px; border-radius: 50%; background: var(--action); color: var(--on-action); }
+.new-item .blank { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); }
+button.new-item { justify-content: flex-start; }
+button.new-item > span:last-child { color: var(--accent); font-weight: 600; }
+.new-item input { flex: 1; min-width: 0; height: 44px; border: 0; padding: 0; background: none; border-radius: 8px; outline-offset: 4px; }
 
 /* ---- The foot of the screen: whatever floats, stacked above the bar */
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; pointer-events: none; }
