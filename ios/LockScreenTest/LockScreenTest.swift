@@ -14,29 +14,37 @@ final class LockScreenTest: XCTestCase {
         sleep(5)
 
         XCUIDevice.shared.press(.home)
-        sleep(2)
-        picture("1 island")
-
         lock()
-        describe("lock screen")
-        picture("2 recording")
         allow("band") // the first time, iPhone asks beneath the band whether the app may show it
-        press("Pause")
-        picture("3 paused")
-        press("Resume")
+        sleep(2)
+        picture("1 recording")
+        press("Pause", until: springboard.buttons["Resume"])
+        picture("2 paused")
+        XCUIDevice.shared.appearance = .light
+        sleep(3)
+        picture("3 paused, light")
+        XCUIDevice.shared.appearance = .dark
+        press("Resume", until: springboard.buttons["Pause"])
         sleep(8)
         picture("4 recording again")
-        press("Pause")
-        press("Finish")
-        picture("5 saved")
-        sleep(8)
-        picture("6 cleared")
+
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        picture("5 island")
+        describe("island")
+        lock()
+
+        press("Pause", until: springboard.buttons["Resume"])
+        press("Finish", until: springboard.staticTexts["Saved"])
+        picture("6 saved")
+        sleep(10)
+        picture("7 cleared")
 
         XCUIDevice.shared.press(.home)
         note("open the app")
         app.activate()
         sleep(12) // the page collects the recording, if it has not already
-        picture("7 app")
+        picture("8 app")
     }
 
     /// The side button, and once more to light the screen up. The test tools have it, without a public name.
@@ -60,7 +68,7 @@ final class LockScreenTest: XCTestCase {
         try? springboard.debugDescription.write(toFile: "/tmp/pictures/\(name).txt", atomically: true, encoding: .utf8)
     }
 
-    private func press(_ name: String) {
+    private func press(_ name: String, until next: XCUIElement) {
         let button = springboard.buttons[name].firstMatch
         guard button.waitForExistence(timeout: 8) else {
             XCTFail("no \(name) button on the lock screen")
@@ -70,9 +78,14 @@ final class LockScreenTest: XCTestCase {
         }
         note("press \(name)")
         button.tap()
-        note("pressed \(name)")
-        sleep(2)
-        describe("after \(name)")
+        let pressed = Date()
+        let done = next.firstMatch.waitForExistence(timeout: 40)
+        note("\(name) \(done ? "shown" : "not shown") after \(String(format: "%.1f", Date().timeIntervalSince(pressed))) s")
+        if !done {
+            XCTFail("\(name) did nothing on the lock screen")
+            describe("after \(name)")
+        }
+        sleep(1)
     }
 
     /// Clock times, to lay beside what the app wrote down.

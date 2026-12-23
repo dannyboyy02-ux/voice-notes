@@ -6,8 +6,8 @@ import WidgetKit
 struct RecordingBandWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RecordingAttributes.self) { context in
-            // No background of its own, so iPhone draws its see-through material.
             Band(state: context.state).padding(.vertical, 14).padding(.leading, 20).padding(.trailing, 16)
+                .activityBackgroundTint(.clear) // left out, iPhone paints it solid black or white
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) { Band(state: context.state).padding(.horizontal, 8) }

@@ -50,6 +50,17 @@ jobs:
             echo "PICTURE ${p%.png}"; base64 -i /tmp/small.jpg | fold -w 4000; echo "END PICTURE"
           done
           cat steps.log
+          echo "::notice title=buttons::$(grep shown steps.log | paste -sd '|' -)"
+          sysctl -n hw.ncpu; uptime
+          # What iPhone did between the tap and the app hearing of it.
+          at=$(grep -m1 "press Pause" steps.log | cut -c1-8)
+          if [ -n "$at" ]; then
+            day=$(date -u +%F)
+            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+16S -f %T "$at" +%T)" \
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"}' > /tmp/system.log || true
+            wc -l /tmp/system.log
+            grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
+          fi
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
         if: always()
