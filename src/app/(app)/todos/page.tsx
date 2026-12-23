@@ -1,46 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
 import ItemEditor from "@/components/ItemEditor";
 import { applyNames, readNames } from "@/lib/speakers";
-import HomeHeader from "@/components/HomeHeader";
+import { PlusIcon, SearchIcon } from "@/components/icons";
+import ScreenTop from "@/components/ScreenTop";
+import SearchScreen from "@/components/SearchScreen";
+import { enablePush, type PushState } from "@/lib/client/push";
 import { APPLE_MAX_ITEMS, appleRemindersLink } from "@/lib/apple";
 import { byDoneAt, doneToday, startOfToday } from "@/lib/done";
-import { localIso, when } from "@/lib/format";
+import { dayName, localIso, when } from "@/lib/format";
 import { ITEM_COLUMNS, type Item } from "@/lib/types";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 /** Older completed items load this many at a time. */
 const EARLIER_PAGE = 50;
 
-function Row({ item, pill, onToggle, onEdit, children }: { item: Item; pill?: React.ReactNode; onToggle: (i: Item) => void; onEdit: (i: Item) => void; children?: React.ReactNode }) {
+function Row({ item, onToggle, onEdit }: { item: Item; onToggle: (i: Item) => void; onEdit: (i: Item) => void }) {
+  const done = item.state === "done";
+  // Read once when the row appears: colour only, and the list is read again whenever the app comes back.
+  const [now] = useState(() => Date.now());
+  const late = !done && !!item.due_at && new Date(item.due_at).getTime() < now;
+  const parts = [
+    item.due_at && !done && <span key="due" className={`date${late ? " late" : ""}`}>{when(item.due_at)}</span>,
+    done && item.done_at && !doneToday(item) && <span key="done">{dayName(item.done_at)}</span>,
+    // Where it came from. Tapping it opens the recording at that moment.
+    item.recording_id && item.recording && (
+      <Link key="from" className="source" href={`/notes/${item.recording_id}${item.at_ms !== null ? `?t=${item.at_ms}` : ""}`} data-testid="item-source">{item.recording.title ?? "Recording"}</Link>
+    ),
+    item.apple_sent_at && !done && <span key="apple">Apple Reminders</span>,
+  ].filter(Boolean);
   return (
     <div className="item" data-testid="item">
-      <label className="hit"><input type="checkbox" checked={item.state === "done"} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} /></label>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <label className="hit"><input type="checkbox" checked={done} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} /></label>
+      <div className="item-body">
         {/* Tap the wording to change it or its date. */}
-        <button className="item-text" style={item.state === "done" ? { textDecoration: "line-through", opacity: 0.6 } : undefined} onClick={() => onEdit(item)} aria-label={`Edit: ${item.text}`} data-testid="item-edit">
-          {applyNames(item.text, readNames(item.recording?.speaker_names))} {pill}
-          {item.apple_sent_at && <span className="pill ok" style={{ marginLeft: 6 }}>In Apple Reminders</span>}
-        </button>
-        {/* Where it came from and when, as one line. Tapping it opens the recording at that moment. */}
-        {item.recording_id && item.recording ? (
-          <Link className="source" href={`/notes/${item.recording_id}${item.at_ms !== null ? `?t=${item.at_ms}` : ""}`} data-testid="item-source">
-            {item.recording.title ?? "Recording"} • {day(item.recording.started_at)}
-          </Link>
-        ) : (
-          <span className="source">Added by hand • {day(item.created_at)}</span>
-        )}
-        {children}
+        <button className={`item-text${done ? " done" : ""}`} onClick={() => onEdit(item)} aria-label={`Edit: ${item.text}`} data-testid="item-edit">{applyNames(item.text, readNames(item.recording?.speaker_names))}</button>
+        {parts.length > 0 && <div className="small muted">{parts.map((p, i) => <Fragment key={i}>{i > 0 && " · "}{p}</Fragment>)}</div>}
       </div>
     </div>
   );
 }
 
 export default function TodosPage() {
-  const { db, trash, names, refreshOverdue, notify } = useApp();
+  const { db, trash, names, refreshOverdue, notify, push, setPush } = useApp();
   const [editing, setEditing] = useState<Item | null>(null);
   const [items, setItems] = useState<Item[] | null>(null);
   const [apple, setApple] = useState(false);
@@ -50,7 +54,7 @@ export default function TodosPage() {
   const [withDoneAt, setWithDoneAt] = useState(true);
   const [sent, setSent] = useState<string[]>([]);
   const [newText, setNewText] = useState("");
-  const [dates, setDates] = useState<Record<string, string>>({});
+  const [searching, setSearching] = useState(false);
 
   const source = `recording:recordings(title, started_at${trash ? ", deleted_at" : ""}${names ? ", speaker_names" : ""})`;
   const load = useCallback(async () => {
@@ -112,14 +116,13 @@ export default function TodosPage() {
   };
   const toggle = (i: Item) => patch([i.id], { state: i.state === "done" ? "active" : "done" });
 
-  if (!items) return <><HomeHeader /><p className="muted">Loading…</p></>;
+  const header = <ScreenTop title="To-Dos"><button className="icon-btn glass" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
+  if (!items) return header;
   const nowMs = Date.now();
-  const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 999);
   const active = items.filter((i) => i.state === "active");
   const dated = active.filter((i) => i.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
   const overdue = dated.filter((i) => new Date(i.due_at!).getTime() < nowMs);
-  const today = dated.filter((i) => { const t = new Date(i.due_at!).getTime(); return t >= nowMs && t <= endOfToday.getTime(); });
-  const upcoming = dated.filter((i) => new Date(i.due_at!).getTime() > endOfToday.getTime());
+  const upcoming = dated.filter((i) => new Date(i.due_at!).getTime() >= nowMs);
   const undated = active.filter((i) => !i.due_at);
   const review = items.filter((i) => i.state === "suggested");
   const doneItems = items.filter((i) => doneToday(i)).sort(byDoneAt);
@@ -144,79 +147,90 @@ export default function TodosPage() {
     setItems((list) => [data as Item, ...(list ?? [])]);
   };
 
-  const section = (title: string, list: Item[], pill: (i: Item) => React.ReactNode) =>
+  const row = (i: Item) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} />;
+  const section = (title: string, list: Item[], alert = false) =>
     list.length > 0 && (
-      <section className="card">
-        <div className="label">{title}</div>
-        {list.map((i) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} pill={pill(i)} />)}
+      <section className="section">
+        <h2 className={alert ? "alert" : ""}>{title}</h2>
+        <div className="group">{list.map(row)}</div>
       </section>
     );
+  const PUSH_NOTE: Partial<Record<PushState, string>> = {
+    off: "Notifications are off",
+    denied: "Notifications are off in iPhone Settings",
+    "needs-install": "No notifications in this browser",
+    "not-configured": "Notifications are not set up",
+  };
 
   return (
     <>
-      <HomeHeader />
-      {sent.length > 0 && (
-        <div className="banner ok" data-testid="apple-undo">
-          <span>Sent {sent.length} to Apple Reminders.</span>
-          <button className="btn small" onClick={async () => { await patch(sent, { apple_sent_at: null }); setSent([]); }}>Undo</button>
+      {header}
+      {/* Said here, beside the reminders it is about, and only when one is coming that would not be heard. */}
+      {PUSH_NOTE[push] && upcoming.length > 0 && (
+        <div className="banner" data-testid="push-banner">
+          <span>{PUSH_NOTE[push]}</span>
+          {push === "off" && <button className="btn small" onClick={async () => setPush(await enablePush())}>Turn On</button>}
         </div>
       )}
-      {section("Overdue", overdue, (i) => <span className="pill rec">{when(i.due_at!)}</span>)}
-      {section("Today", today, (i) => <span className="pill">{when(i.due_at!)}</span>)}
-      {section("Upcoming", upcoming, (i) => <span className="pill">{when(i.due_at!)}</span>)}
-      {section("To do", undated, () => null)}
+      {sent.length > 0 && (
+        <div className="banner ok" data-testid="apple-undo">
+          <span>Sent {sent.length} to Apple Reminders</span>
+          <button className="btn small secondary" onClick={async () => { await patch(sent, { apple_sent_at: null }); setSent([]); }}>Undo</button>
+        </div>
+      )}
+      {section("Overdue", overdue, true)}
+      {section("Upcoming", upcoming)}
 
-      {review.length > 0 && (
-        <section className="card">
-          <div className="label">Needs a look</div>
-          <p className="small muted">These were unclear, so they have no alarm. Add a date if you want one.</p>
-          {review.map((i) => (
-            <div className="item" key={i.id} data-testid="review-item">
-              <div style={{ flex: 1 }}>
-                <div>{i.text} {i.said && <span className="pill warn">“{i.said}”</span>}</div>
-                {i.type === "reminder" && (
-                  <input className="input" type="datetime-local" style={{ marginTop: 6 }} value={dates[i.id] ?? ""} onChange={(e) => setDates((d) => ({ ...d, [i.id]: e.target.value }))} aria-label="Reminder time" />
-                )}
-                <div className="row" style={{ marginTop: 6 }}>
-                  <button className="btn small" onClick={() => patch([i.id], { state: "active", needs_review: false, due_at: dates[i.id] ? new Date(dates[i.id]).toISOString() : null })}>Keep</button>
-                  <button className="btn small secondary" onClick={() => patch([i.id], { state: "dismissed" })}>Dismiss</button>
+      <section className="section">
+        <h2>No date</h2>
+        <div className="group">
+          <form className="new-item line" onSubmit={add}>
+            <PlusIcon size={24} weight={2.2} />
+            <input placeholder="New To-Do" value={newText} onChange={(e) => setNewText(e.target.value)} aria-label="New To-Do" enterKeyHint="done" />
+            {newText.trim() && <button className="btn small">Add</button>}
+          </form>
+          {undated.map(row)}
+        </div>
+      </section>
+
+      {[["Needs a date", review.filter((i) => i.type === "reminder")] as const, ["Suggested", review.filter((i) => i.type !== "reminder")] as const].map(([title, list]) => list.length > 0 && (
+        <section className="section" key={title}>
+          <h2>{title}</h2>
+          <div className="group">
+            {list.map((i) => (
+              <div className="item" key={i.id} data-testid="review-item">
+                <div className="item-body">
+                  <button className="item-text" onClick={() => setEditing(i)}>{i.text}</button>
+                  {i.said && <span className="small muted">“{i.said}”</span>}
                 </div>
+                {i.type === "reminder"
+                  ? <button className="btn small soft" onClick={() => setEditing(i)}>Set Date</button>
+                  : <button className="btn small soft" onClick={() => patch([i.id], { state: "active", needs_review: false })}>Add</button>}
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </section>
-      )}
+      ))}
 
-      {apple && forApple.length > 0 && (
-        <>
-          <button className="btn" onClick={sendToApple} data-testid="apple-send">Send {forApple.length} to Apple Reminders</button>
-          <p className="small muted" style={{ textAlign: "center" }}>Opens your Shortcut. One tap per batch of up to {APPLE_MAX_ITEMS}.</p>
-        </>
-      )}
+      {apple && forApple.length > 0 && <button className="btn secondary" onClick={sendToApple} data-testid="apple-send">Send {forApple.length} to Apple Reminders</button>}
 
-      <form className="row" onSubmit={add}>
-        <input className="input" placeholder="Add a to-do" value={newText} onChange={(e) => setNewText(e.target.value)} />
-        <button className="btn">Add</button>
-      </form>
-
-      {section(withDoneAt ? "Done today" : "Done", doneItems, () => null)}
-      {active.length + review.length + doneItems.length === 0 && !earlier && <p className="muted">Nothing yet. Record something and its to-dos will appear here.</p>}
+      {section(withDoneAt ? "Done today" : "Done", doneItems)}
 
       {/* Completed before today: kept, and here on request. Each stays in its conversation and in search too. */}
       {!earlier ? (
-        <button className="btn small secondary" style={{ alignSelf: "center" }} onClick={() => void showEarlier()} data-testid="show-earlier">Show earlier</button>
+        <button className="text-btn" style={{ alignSelf: "center" }} onClick={() => void showEarlier()} data-testid="show-earlier">Show Earlier</button>
       ) : (
-        <section className="card" data-testid="earlier">
-          <div className="label">Completed earlier</div>
-          {earlier.list.length === 0 && <p className="small muted">Nothing completed before today.</p>}
-          {earlier.list.map((i) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} pill={i.done_at ? <span className="pill">Done {day(i.done_at)}</span> : null} />)}
-          {earlier.more && <button className="btn small secondary" onClick={() => void showEarlier()}>Show more</button>}
+        <section className="section" data-testid="earlier">
+          <h2>Done earlier</h2>
+          {earlier.list.length === 0 ? <p className="muted" style={{ padding: "0 16px" }}>None</p> : <div className="group">{earlier.list.map(row)}</div>}
+          {earlier.more && <button className="text-btn" onClick={() => void showEarlier()}>Show More</button>}
         </section>
       )}
       {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => {
         setItems((list) => list?.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") ?? null);
         setEarlier((e) => e && { ...e, list: e.list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") });
       }} />}
+      {searching && <SearchScreen onClose={() => setSearching(false)} />}
     </>
   );
 }

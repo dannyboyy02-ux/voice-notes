@@ -1,105 +1,132 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { createContext, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { runningClock } from "@/lib/format";
+import { askToFinish } from "@/lib/recorder/tabs";
+import { BoltIcon, CloseIcon, FolderIcon, MicIcon, NotesIcon, PauseIcon, TodoIcon } from "./icons";
 import { useRecorder } from "./RecorderProvider";
+import RecordingScreen, { QuietWarning, useFinish, useRecordedMs } from "./RecordingScreen";
 
-const icon = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 const TABS = [
-  { href: "/notes", label: "Home", glyph: <svg {...icon}><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /></svg> },
-  // Three stacked layers: the top one whole, the two beneath showing only where they peek out.
-  { href: "/folders", label: "Folders", glyph: <svg {...icon} data-testid="folders-icon"><path d="M12 2l9.5 4-9.5 4-9.5-4z" /><path d="M5.8 10.6L2.5 12l9.5 4 9.5-4-3.3-1.4" /><path d="M5.8 16.6L2.5 18l9.5 4 9.5-4-3.3-1.4" /></svg> },
-  null,
-  { href: "/zeus", label: "Zeus", glyph: <svg {...icon}><path d="M13 3L6 13h5l-1 8 8-11h-5z" /></svg> },
-  { href: "/settings", label: "Settings", glyph: <svg {...icon}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg> },
+  { href: "/notes", label: "Notes", glyph: <NotesIcon /> },
+  { href: "/todos", label: "To-Dos", glyph: <TodoIcon /> },
+  { href: "/folders", label: "Folders", glyph: <FolderIcon /> },
+  { href: "/zeus", label: "Zeus", glyph: <BoltIcon /> },
 ];
 
-const Mic = () => (
-  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <rect x="9" y="3" width="6" height="11" rx="3" />
-    <path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6" />
-  </svg>
-);
-/** A clock that keeps counting between recorder updates, and stands still while paused. */
-export function useRecordedMs(): number {
-  const { view, recording, paused } = useRecorder();
-  const [now, setNow] = useState(0);
-  const running = recording && !paused && !view?.held;
+const Slot = createContext<HTMLElement | null>(null);
+export const DockSlot = Slot.Provider;
+/** Puts a screen's own floating control (the player, the question box) just above the bottom bar. */
+export function AboveBar({ children }: { children: React.ReactNode }) {
+  const slot = useContext(Slot);
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** The recording while you look at something else: tap it to fill the screen again. */
+function Strip() {
+  const { view, paused, pause, resume, setOpen } = useRecorder();
+  const recorded = useRecordedMs();
+  const finish = useFinish();
+  const state = paused ? "Paused" : view?.held ? "Microphone off" : "Recording";
+  return (
+    <div className="float strip glass" role="group" aria-label="Recording controls" data-testid="strip">
+      <button className="strip-open" onClick={() => setOpen(true)} data-testid="strip-open">
+        <span className={`rec-dot${state === "Recording" ? "" : " still"}`} aria-hidden="true" />
+        <span data-testid="timer">{runningClock(recorded)}</span>
+        <span className="muted" data-testid="bar-timer">{state}</span>
+      </button>
+      <button className="icon-btn plain" onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
+        {paused ? <MicIcon size={24} /> : <PauseIcon />}
+      </button>
+      <button className="finish-dot" onClick={finish} aria-label="Finish recording" data-testid="stop-button"><i /></button>
+    </div>
+  );
+}
+
+/** One short message with what can be done about it. */
+function Note({ testid, children, onClose }: { testid: string; children: React.ReactNode; onClose?: () => void }) {
+  return (
+    <div className="float tall glass" role="status" data-testid={testid}>
+      {children}
+      {onClose && <button className="icon-btn plain" onClick={onClose} aria-label="Close"><CloseIcon /></button>}
+    </div>
+  );
+}
+
+/** Another tab of the app is recording. */
+function Elsewhere() {
+  const [asked, setAsked] = useState<"no" | "waiting" | "unanswered">("no");
   useEffect(() => {
-    if (!running) return;
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0); // a clock that has just appeared is right at once
-    const t = setInterval(tick, 250);
-    return () => { clearTimeout(first); clearInterval(t); };
-  }, [running]);
-  if (!view || !recording) return 0;
-  return view.activeMs + (running ? Math.max(0, now - view.at) : 0);
+    if (asked !== "waiting") return;
+    const t = setTimeout(() => setAsked("unanswered"), 10_000);
+    return () => clearTimeout(t);
+  }, [asked]);
+  return (
+    <Note testid="elsewhere">
+      <span>{asked === "unanswered" ? "The other tab is not answering" : "Recording in another tab"}</span>
+      <button className="btn small" disabled={asked === "waiting"} onClick={() => { setAsked("waiting"); askToFinish(); }}>{asked === "waiting" ? "Finishing…" : "Finish"}</button>
+    </Note>
+  );
+}
+
+/** What the recorder has to say, wherever in the app you are. */
+function RecorderNotes() {
+  const { recording, engaged, elsewhere, error, notice, safariFailed, start, startHere, dismiss } = useRecorder();
+  return (
+    <>
+      {error && <Note testid="rec-error" onClose={dismiss}><span>{error}</span></Note>}
+      {notice && !recording && <Note testid="rec-notice" onClose={dismiss}><span>{notice}</span></Note>}
+      {safariFailed && (
+        <Note testid="safari-failed" onClose={dismiss}>
+          <span>Safari did not open</span>
+          <button className="btn small secondary" onClick={() => void startHere()}>Record Here</button>
+          <button className="btn small" onClick={() => void start()}>Try Again</button>
+        </Note>
+      )}
+      {elsewhere && !engaged && !recording && <Elsewhere />}
+    </>
+  );
 }
 
 /**
- * The bottom bar. Idle: four tabs around a blue microphone, which starts a recording with one tap. Recording: the tabs give way to the timer,
- * the microphone (tap to pause, tap again to resume) and a stop button to its right. A ring pulses
- * around the microphone while it is live and stops when paused.
+ * The foot of every screen. From the bottom up: four places and the blue microphone beside them; the
+ * recording, while there is one; the screen's own control; and any short message.
  */
-export default function TabBar() {
+export default function TabBar({ overdue, toast, slotRef }: { overdue: number; toast: React.ReactNode; slotRef: (el: HTMLElement | null) => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { view, recording, paused, engaged, start, pause, keepGoing, resume, stop } = useRecorder();
-  const recorded = useRecordedMs();
-
-  if (recording) {
-    return (
-      <nav className="tabs recording" aria-label="Recording controls">
-        {view?.quietStopIn != null && !paused && (
-          // Shown wherever you are in the app, so a long pause in a meeting does not end the recording unnoticed.
-          <div className="quiet-warn" role="alert" data-testid="quiet-warning">
-            <span>No talking heard. Stopping in {Math.floor(view.quietStopIn / 60)}:{String(view.quietStopIn % 60).padStart(2, "0")}</span>
-            <button className="btn small" onClick={keepGoing} data-testid="keep-recording">Keep recording</button>
-          </div>
-        )}
-        <div className="rec-clock" data-testid="bar-timer">
-          <span className="rec-dots" aria-hidden="true" />
-          <span>{paused ? "Paused" : view?.held ? "Microphone off" : "Recording"} · {runningClock(recorded)}</span>
-          <span className="rec-dots" aria-hidden="true" />
-        </div>
-        <div className="rec-controls">
-          <span className="rec-spacer" />
-          <button className={`rec-tab ${paused || view?.held ? "is-paused" : "is-live"}`} onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
-            <Mic />
-          </button>
-          <button className="stop-tab" onClick={() => { void stop(); if (pathname !== "/") router.push("/"); }} aria-label="Stop recording" data-testid="stop-button">
-            <span />
-          </button>
-        </div>
-      </nav>
-    );
-  }
-
+  const { recording, engaged, filling, start } = useRecorder();
   return (
-    <nav className="tabs">
-      {TABS.map((t) => {
-        if (!t) {
-          return (
-            <button
-              key="record"
-              className="rec-tab"
-              // One tap starts recording from any screen and brings up the Record screen. A stray tap is
-              // harmless: a recording stopped within two seconds is not kept (see RecorderProvider).
-              onClick={() => { void start(); if (pathname !== "/") router.push("/"); }}
-              disabled={engaged}
-              aria-label={engaged ? "Saving the last recording" : "Start recording"}
-              data-testid="record-button"
-            >
-              <Mic />
-            </button>
-          );
-        }
-        // Home covers both of its headers: Conversations (/notes) and Action Items (/todos).
-        const on = pathname.startsWith(t.href) || (t.href === "/settings" && (pathname.startsWith("/trash") || pathname.startsWith("/about"))) || (t.href === "/notes" && pathname.startsWith("/todos"));
-        return <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>{t.glyph}<span>{t.label}</span></Link>;
-      })}
-    </nav>
+    <>
+      <div className="dock">
+        <div className="dock-stack">
+          {toast}
+          <RecorderNotes />
+          <div className="dock-slot" ref={slotRef} />
+          {recording && !filling && <><QuietWarning /><Strip /></>}
+          <div className="bar">
+            <nav className="tabs glass" aria-label="Main">
+              {TABS.map((t) => {
+                const on = pathname.startsWith(t.href) || (t.href === "/notes" && (pathname === "/" || pathname.startsWith("/merge")));
+                return (
+                  <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+                    {t.glyph}<span>{t.label}</span>
+                    {t.href === "/todos" && overdue > 0 && <span className="badge" aria-label={`, ${overdue} overdue`} data-testid="overdue-badge">{overdue}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+            {/* One tap starts recording from any screen. A stray tap is harmless: a recording stopped within
+                two seconds is not kept (see RecorderProvider). */}
+            {!recording && !filling && (
+              <button className="mic" onClick={() => void start()} disabled={engaged} aria-label={engaged ? "Saving the last recording" : "Start recording"} data-testid="record-button"><MicIcon /></button>
+            )}
+          </div>
+        </div>
+      </div>
+      <RecordingScreen />
+    </>
   );
 }

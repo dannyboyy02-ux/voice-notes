@@ -57,17 +57,14 @@ export default function AddConversations({ folder, onClose, onAdded }: { folder:
     <div className="sheet-back" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={`Add conversations to ${folder.name}`} onClick={(e) => e.stopPropagation()} data-testid="add-sheet">
         <div className="sheet-title">
-          <b className="two-line">Add conversations to {folder.name}</b>
-          <span className="small muted">A conversation sits in one folder at a time, so one from another folder moves here.</span>
+          <h2 className="two-line">Add to {folder.name}</h2>
         </div>
         {problem && <div className="banner rec">{problem}</div>}
-        {!rows ? (
-          <p className="muted">Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className="muted">Every conversation is already in this folder.</p>
+        {rows && (rows.length === 0 ? (
+          <p className="muted" style={{ padding: "0 4px" }}>Everything is already here</p>
         ) : (
           <>
-            {rows.length > 8 && <input className="input" type="search" placeholder="Filter by title" aria-label="Filter by title" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+            {rows.length > 8 && <input className="input" type="search" placeholder="Search" aria-label="Filter by title" value={filter} onChange={(e) => setFilter(e.target.value)} />}
             <div className="group" data-testid="add-choices">
               {shown.map((r) => (
                 <label className="line pick" key={r.id}>
@@ -77,15 +74,15 @@ export default function AddConversations({ folder, onClose, onAdded }: { folder:
                     <span className="small muted">
                       {dateLabel(r.started_at)}
                       {r.duration_ms ? ` · ${duration(r.duration_ms / 1000)}` : ""}
-                      {r.folder_id && names[r.folder_id] ? ` · now in ${names[r.folder_id]}` : ""}
+                      {r.folder_id && names[r.folder_id] ? ` · ${names[r.folder_id]}` : ""}
                     </span>
                   </span>
                 </label>
               ))}
-              {shown.length === 0 && <div className="line"><span className="muted">No title matches.</span></div>}
+              {shown.length === 0 && <div className="line"><span className="muted">No results</span></div>}
             </div>
           </>
-        )}
+        ))}
         <div className="row sheet-foot">
           <button className="btn" style={{ flex: 1 }} disabled={busy || picked.length === 0} onClick={add}>{busy ? "Adding…" : picked.length ? `Add ${picked.length}` : "Add"}</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>

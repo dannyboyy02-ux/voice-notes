@@ -38,8 +38,8 @@ export function useSafariRecording(note: (text: string) => void, arrived: () => 
       heardAt.current = Date.now();
       if (m.kind === "recording") { sawRecording.current = true; note(""); return setRemote(m.view); }
       setRemote(null);
-      if (m.kind === "sending") return note("Finished. It appears here once Safari has sent it.");
-      note(m.kind === "unsent" ? "The recording is saved in Safari but could not be sent. Open Safari to try again." : "");
+      if (m.kind === "sending") return note("Saving…");
+      note(m.kind === "unsent" ? "Saved in Safari, not sent yet. Open Safari to send it." : "");
       forget();
       disconnect();
       arrived();
@@ -63,7 +63,7 @@ export function useSafariRecording(note: (text: string) => void, arrived: () => 
       setRemote(null);
       void (async () => {
         const { data } = await (await getSupabase()).from("recordings").select("id").gte("created_at", new Date(h?.at ?? 0).toISOString()).limit(1);
-        if (data?.length && !sawRecording.current) { forget(); disconnect(); note(""); arrived(); } else note("Safari is not answering. If you are still recording, open Safari to finish.");
+        if (data?.length && !sawRecording.current) { forget(); disconnect(); note(""); arrived(); } else note("Safari is not answering. Open Safari to finish the recording.");
       })().catch(() => {});
     }, 2000);
     return () => clearInterval(t);

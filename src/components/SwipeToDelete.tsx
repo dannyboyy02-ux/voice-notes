@@ -65,6 +65,8 @@ export default function SwipeToDelete({ children, onDelete, label, onLongPress }
         aria-label={`Delete ${label}`}
         tabIndex={offset ? 0 : -1}
         disabled={busy}
+        // Out of sight until the row moves, or its red shows as a hairline around the rounded corners.
+        style={{ opacity: offset ? 1 : 0, transition: offset ? "none" : "opacity 0s 0.18s" }}
         onClick={async () => { setBusy(true); try { await onDelete(); } finally { setBusy(false); setOffset(0); } }}
       >
         {busy ? "…" : "Delete"}

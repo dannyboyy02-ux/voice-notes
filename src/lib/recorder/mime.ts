@@ -28,10 +28,3 @@ export function extensionFor(mimeType: string): string {
   if (mimeType.startsWith("video/mp4")) return "mp4";
   return "bin";
 }
-
-/** Seconds of recording left in this part at the measured byte rate. */
-export function secondsLeft(bytes: number, elapsedMs: number, cap = PART_BYTE_CAP): number | null {
-  if (elapsedMs < 4_000 || bytes <= 0) return null;
-  const bytesPerSecond = bytes / (elapsedMs / 1000);
-  return Math.max(0, Math.floor((cap - bytes) / bytesPerSecond));
-}

@@ -6,18 +6,15 @@ import { useRecorder } from "./RecorderProvider";
 /**
  * Picks an audio file from the phone (Files, or an attachment saved from another app) and imports it.
  * The file is then uploaded, transcribed and summarised exactly like a recording made here.
- * Given children (an icon, say), the button shows those instead of its words. `place` says where the
- * imported recording will turn up, for the message shown afterwards. With `folderId`, it is filed in that folder.
+ * With `folderId`, it is filed in that folder.
  */
-export default function ImportButton({ className = "btn small secondary", place = "below", folderId, onMessage, children }: { className?: string; place?: string; folderId?: string; onMessage: (text: string, ok: boolean) => void; children?: React.ReactNode }) {
+export default function ImportButton({ folderId, onMessage, children }: { folderId?: string; onMessage: (text: string) => void; children: React.ReactNode }) {
   const { importFile } = useRecorder();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <button className={className} disabled={busy} onClick={() => input.current?.click()} aria-label={children ? (busy ? "Importing audio" : "Import audio") : undefined} data-testid="import-button">
-        {children ?? (busy ? "Importing…" : "Import audio")}
-      </button>
+      <button className="icon-btn glass" disabled={busy} onClick={() => input.current?.click()} aria-label={busy ? "Importing audio" : "Import audio"} data-testid="import-button">{children}</button>
       <input
         ref={input}
         type="file"
@@ -37,9 +34,7 @@ export default function ImportButton({ className = "btn small secondary", place 
             if (problem) problems.push(problem);
           }
           setBusy(false);
-          const done = files.length - problems.length;
-          if (problems.length) onMessage(problems.join(" "), false);
-          else onMessage(`Importing ${done} file${done === 1 ? "" : "s"}. ${done === 1 ? "It appears" : "They appear"} ${place} once uploaded, then ${done === 1 ? "is" : "are"} transcribed like any recording.`, true);
+          onMessage(problems.length ? problems.join(" ") : files.length === 1 ? "Importing 1 file" : `Importing ${files.length} files`);
         }}
       />
     </>

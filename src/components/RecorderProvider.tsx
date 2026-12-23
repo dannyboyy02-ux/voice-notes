@@ -30,8 +30,13 @@ type RecorderApi = {
   safariFailed: boolean;
   /** Opened by the Home Screen app to record: starting by itself, or in need of a tap after all. */
   handed: "no" | "starting" | "tap";
-  /** Which half of a shared recording this window is: the app that shows it, or the Safari tab that makes it. */
-  shared: "app" | "safari" | null;
+  /** The recording fills the screen. Closed, it carries on as a strip above the bottom bar. */
+  filling: boolean;
+  setOpen: (open: boolean) => void;
+  /** How loud it is right now, 0 to 1. Null when that is not known here (paused, or recorded in Safari). */
+  level: () => number | null;
+  /** Puts away the message on screen. */
+  dismiss: () => void;
   /** Records in this window from now on, without going to Safari. */
   startHere: () => Promise<void>;
   pause: () => void;
@@ -97,7 +102,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const { remote, handOver, ask, forget } = useSafariRecording(setNotice, arrived);
   /** In Safari: the link to the app that opened this tab. */
   const appLink = useRef<SafariEnd | null>(null);
-  const [linked, setLinked] = useState(false);
+  const [open, setOpen] = useState(false);
   const band = useRef<LockBand | null>(null);
   const safariCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -174,7 +179,6 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const linkTo = useCallback((id: string) => {
     appLink.current?.close();
     appLink.current = new SafariEnd(id, (what) => void recorder.current?.[what]());
-    setLinked(true);
   }, []);
   useEffect(() => () => appLink.current?.close(), []);
   useEffect(() => onTabMessage(
@@ -199,7 +203,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     if (recorder.current) return false;
     // iPhone gives the microphone to one tab at a time, so starting here would cut the other recording off.
     if (elsewhereNow.current) {
-      setNotice("Another tab is already recording. Finish that one first.");
+      setNotice("Already recording in another tab.");
       return false;
     }
     setError("");
@@ -207,11 +211,13 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     setSafariFailed(false);
     if (recordsInSafari() && !stayHere.current) {
       openSafari(handOver());
+      setOpen(true); // so the recording fills the screen on coming back
       clearTimeout(safariCheck.current);
       safariCheck.current = setTimeout(() => setSafariFailed(true), 3000);
       return false;
     }
     setEngaged(true);
+    setOpen(true);
     const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
     band.current?.end(); // one still up while the last recording is being sent
     band.current = lockBand;
@@ -229,13 +235,16 @@ export default function RecorderProvider({ userId, children }: { userId: string;
         if (v.recording) {
           lockBand.show(v);
           appLink.current?.tell({ kind: "recording", view: v });
-        } else if (appLink.current || inIPhoneApp()) lockBand.saving();
+          return;
+        }
+        setOpen(false);
+        if (appLink.current || inIPhoneApp()) lockBand.saving();
         else lockBand.end();
       },
       (ids, reason) => {
         const ended = !r.active && recorder.current === r;
-        if (ended && reason === "quiet") setNotice(`Recording stopped by itself after ${minutesLabel(quietMs)} with no talking. Everything was saved.`);
-        if (ended && reason === "interrupted") setNotice("The phone cut the microphone off, so the recording ended there. Everything up to then was saved.");
+        if (ended && reason === "quiet") setNotice(`Saved. Recording ended after ${minutesLabel(quietMs)} of silence.`);
+        if (ended && reason === "interrupted") setNotice("Saved. The microphone was cut off, so the recording ended there.");
         if (ended) {
           recorder.current = null;
           setEngaged(false);
@@ -248,7 +257,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
             if (s && s.part === 1 && s.durationMs !== null && s.durationMs < SHORTEST_KEPT_MS) {
               await deleteSession(s.id).catch(() => {});
               keep = [];
-              setNotice("That was under 2 seconds, so nothing was saved.");
+              setNotice("Under 2 seconds, so nothing was saved.");
             }
           }
           const sent = keep.map((id) => upload(id));
@@ -276,8 +285,9 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       letGo();
       if (recorder.current === r) recorder.current = null;
       setEngaged(false);
+      setOpen(false);
       const name = (e as Error).name;
-      setError(name === "NotAllowedError" ? "Microphone access was refused. Allow it in Settings > Voice Notes." : `Could not start: ${(e as Error).message}`);
+      setError(name === "NotAllowedError" ? "The microphone is not allowed. Turn it on in Settings > Voice Notes." : `Could not start: ${(e as Error).message}`);
       return false;
     }
   }, [userId, refreshLocal, upload, handOver]);
@@ -299,8 +309,9 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       }
       if (id) linkTo(id);
       setHanded("starting");
+      setOpen(true);
       const running = await begin();
-      if (!running) setError("");
+      if (!running) { setError(""); setOpen(true); }
       setHanded(running ? "no" : "tap");
     };
     document.addEventListener("visibilitychange", go);
@@ -315,6 +326,8 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const pause = useCallback(() => recorder.current?.pause(), []);
   const resume = useCallback(() => recorder.current?.resume(), []);
   const keepGoing = useCallback(() => recorder.current?.keepGoing(), []);
+  const level = useCallback(() => recorder.current?.level() ?? null, []);
+  const dismiss = useCallback(() => { setError(""); setNotice(""); setSafariFailed(false); }, []);
 
   // A recording in Safari looks and works here just like one made here.
   const shown = remote ?? view;
@@ -324,7 +337,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const active = shown?.recording ?? false;
 
   return (
-    <Ctx.Provider value={{ view: shown, recording: active, paused: shown?.paused ?? false, engaged: engaged || !!remote, shared: remote ? "app" : linked ? "safari" : null, elsewhere, error, notice, start, safariFailed, handed, startHere, ...controls, local, progress, upload, refreshLocal, importFile, changed }}>
+    <Ctx.Provider value={{ view: shown, recording: active, paused: shown?.paused ?? false, engaged: engaged || !!remote, filling: open && (active || engaged || !!remote || handed !== "no"), setOpen, level, dismiss, elsewhere, error, notice, start, safariFailed, handed, startHere, ...controls, local, progress, upload, refreshLocal, importFile, changed }}>
       {children}
     </Ctx.Provider>
   );

@@ -1,8 +1,3 @@
-export function clock(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
-}
 /** A running clock as iPhone writes it: 0:03, 12:45, 1:02:09. */
 export function runningClock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -21,17 +16,34 @@ export function duration(seconds: number): string {
   const m = Math.round(seconds / 60);
   if (m < 1) return "under a minute";
   if (m < 60) return `${m} min`;
-  return m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} m`;
+  return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`;
 }
-export function when(iso: string): string {
+const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const dateOf = (d: Date, now: Date) => d.toLocaleDateString([], { month: "short", day: "numeric", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+/** Whole days from today to that day, by the calendar: -1 is yesterday, however late it is. */
+function daysAway(d: Date, now: Date): number {
+  const midnight = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.round((midnight(d) - midnight(now)) / 86_400_000);
+}
+/** The day as people say it: Today, Yesterday, Tomorrow, a weekday within a week, or else the date. */
+export function dayName(iso: string, now = new Date()): string {
   const d = new Date(iso);
-  const today = new Date();
-  const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (sameDay) return time;
-  const days = Math.abs(d.getTime() - today.getTime()) / 86_400_000;
-  const day = d.toLocaleDateString([], days < 6 ? { weekday: "short" } : { weekday: "short", day: "numeric", month: "short" });
-  return `${day} ${time}`;
+  const away = daysAway(d, now);
+  if (away === 0) return "Today";
+  if (away === -1) return "Yesterday";
+  if (away === 1) return "Tomorrow";
+  return Math.abs(away) < 7 ? d.toLocaleDateString([], { weekday: "long" }) : dateOf(d, now);
+}
+/** When something is due: Tomorrow, 10:28 AM. */
+export function when(iso: string, now = new Date()): string {
+  return `${dayName(iso, now)}, ${timeOf(new Date(iso))}`;
+}
+/** Dec 21, 12:28 PM */
+export function dateTime(iso: string, now = new Date()): string {
+  return `${dateOf(new Date(iso), now)}, ${timeOf(new Date(iso))}`;
+}
+export function time(iso: string): string {
+  return timeOf(new Date(iso));
 }
 export function ago(iso: string | null | undefined): string {
   if (!iso) return "never";
@@ -46,7 +58,4 @@ export function localIso(iso: string): string {
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-export function shortDay(iso: string): string {
-  return new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }

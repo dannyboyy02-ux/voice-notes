@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
-import { PlusIcon } from "@/components/icons";
+import { ChevronIcon, FolderIcon, NotesIcon, PlusIcon } from "@/components/icons";
+import ScreenTop from "@/components/ScreenTop";
 import type { Folder } from "@/lib/types";
 
 export default function FoldersPage() {
@@ -47,16 +48,11 @@ export default function FoldersPage() {
     await load();
   };
 
-  const count = (n: number) => `${n} conversation${n === 1 ? "" : "s"}`;
-
   return (
     <>
-      <div className="spread">
-        <h1>Folders</h1>
-        {folders && (
-          <button className="icon-btn" onClick={() => { setProblem(""); setName(""); }} aria-label="New folder" data-testid="new-folder"><PlusIcon /></button>
-        )}
-      </div>
+      <ScreenTop title="Folders">
+        {folders && <button className="icon-btn glass" onClick={() => { setProblem(""); setName(""); }} aria-label="New folder" data-testid="new-folder"><PlusIcon /></button>}
+      </ScreenTop>
       {!folders ? (
         <div className="banner">Folders are not switched on yet. Run the newest supabase/setup.sql in Supabase once, then reopen the app.</div>
       ) : (
@@ -69,17 +65,21 @@ export default function FoldersPage() {
             </form>
           )}
           {problem && <div className="banner rec">{problem}</div>}
-          {!list ? (
-            <p className="muted">Loading…</p>
-          ) : (
-            <div className="group">
-              {list.map((f) => (
-                <Link className="line" href={`/folders/${f.id}`} key={f.id} data-testid="folder">
-                  <span>{f.name}</span><span className="muted">{count(counts[f.id] ?? 0)} ›</span>
-                </Link>
-              ))}
-              <Link className="line" href="/notes"><span className="muted">Not in a folder</span><span className="muted">{count(unfiled)} ›</span></Link>
-            </div>
+          {list && (
+            <>
+              {list.length > 0 && (
+                <div className="group">
+                  {list.map((f) => (
+                    <Link className="line" href={`/folders/${f.id}`} key={f.id} data-testid="folder">
+                      <FolderIcon size={24} weight={1.8} className="tint" /><span>{f.name}</span><span className="value">{counts[f.id] ?? 0}<ChevronIcon /></span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <div className="group">
+                <Link className="line" href="/folders/none" data-testid="unfiled"><NotesIcon size={24} weight={1.8} /><span>Not in a folder</span><span className="value">{unfiled}<ChevronIcon /></span></Link>
+              </div>
+            </>
           )}
         </>
       )}

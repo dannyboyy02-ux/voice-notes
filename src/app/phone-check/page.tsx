@@ -311,7 +311,7 @@ export default function PhoneCheck() {
     <main className="page">
       <div className="spread">
         <h1>Phone check</h1>
-        <Link className="btn small secondary" href="/settings" data-testid="back">Back</Link>
+        <Link className="btn small secondary" href="/about" data-testid="back">Back</Link>
       </div>
       <p className="muted">
         Five quick tests of what this iPhone allows. Best run from the Home Screen icon: Share, then Add to Home Screen, then open it from there. Takes about 10 minutes. At the end, tap Copy report and paste it to Claude.

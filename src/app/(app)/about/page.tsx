@@ -1,8 +1,54 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
+import { BackIcon, ChevronIcon } from "@/components/icons";
+import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
+import { api } from "@/lib/client/supabase";
+import { ago } from "@/lib/format";
+
+/** How the server is doing and what this month has cost, by this app's own log, with a way to test notifications. */
+function Checks() {
+  const { db, push } = useApp();
+  const [seen, setSeen] = useState<{ at: string | null; stale: boolean } | null>(null);
+  const [cost, setCost] = useState<number | null>(null);
+  const [test, setTest] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+      const [st, u] = await Promise.all([
+        db.rpc("server_status"),
+        db.from("recordings").select("llm_cost_usd, stt_cost_usd").eq("is_test", false).gte("started_at", monthStart.toISOString()),
+      ]);
+      if (!live) return;
+      const at = (st.data as { scheduler_last_run_at: string | null } | null)?.scheduler_last_run_at ?? null;
+      setSeen({ at, stale: !at || Date.now() - new Date(at).getTime() > 5 * 60_000 });
+      if (u.data) setCost(u.data.reduce((n, x) => n + Number(x.llm_cost_usd ?? 0) + Number(x.stt_cost_usd ?? 0), 0));
+    })();
+    return () => { live = false; };
+  }, [db]);
+
+  const testPush = async () => {
+    setTest("Sending…");
+    const res = await api<{ sent?: number; subscriptions?: number; errors?: string[]; error?: string }>("/api/push/test").catch(() => null);
+    setTest(!res ? "No connection" : res.status !== 200 ? `Failed: ${res.data.error ?? res.status}` : res.data.sent ? "Sent" : `Not sent (${res.data.subscriptions} phones${res.data.errors?.length ? `; ${res.data.errors[0]}` : ""})`);
+  };
+
+  return (
+    <section className="section">
+      <h2>Status</h2>
+      <div className="group">
+        <div className="line"><span>Server last checked in</span><span className={`pill ${seen?.stale ? "warn" : "ok"}`} data-testid="heartbeat">{seen ? ago(seen.at ?? undefined) : "…"}</span></div>
+        <div className="line"><span>Estimated cost this month</span><span className="value" data-testid="cost">{cost === null ? "…" : `$${cost.toFixed(2)}`}</span></div>
+        {push === "on" && <button className="line" onClick={() => void testPush()} data-testid="push-test"><span>Send a test notification</span><span className="value">{test}</span></button>}
+        <Link className="line" href="/phone-check"><span>Phone check</span><span className="value"><ChevronIcon /></span></Link>
+      </div>
+    </section>
+  );
+}
 
 /**
  * How the app works, opened from Settings. Holds the explanations that used to sit on the screens
@@ -24,15 +70,14 @@ export default function AboutPage() {
 
   return (
     <>
-      <div className="spread">
-        <h1>About</h1>
-        <Link className="btn small secondary" href="/settings" data-testid="back">Back</Link>
-      </div>
+      <div className="top"><Link className="icon-btn glass" href="/settings" aria-label="Back to Settings" data-testid="back"><BackIcon /></Link></div>
+      <h1>About</h1>
+      <Checks />
 
       <section className="card about" data-testid="about-recording">
         <h2>Recording</h2>
         <ul>
-          <li>Tap the blue microphone to start recording, from any screen. Tap it again to pause; tap the red square to finish.</li>
+          <li>Tap the blue microphone to start recording, from any screen. Pause and Finish are on the recording screen. The arrow at its top puts it away while recording carries on, as a strip above the tabs.</li>
           <li>Audio is saved on this phone every few seconds, so nothing is lost if the app closes. It uploads when you stop.</li>
           <li>While you record, iPhone&apos;s own lock screen shows the recording, with buttons to pause and resume it. To finish, unlock and tap the red square.</li>
           <li><b>You can lock the phone while recording, in Safari.</b> iPhone turns the microphone off for Home Screen apps when it locks, so there the microphone button opens Safari and the recording starts by itself. To stop Safari asking for the microphone each time, allow it once for this site in Safari&apos;s Website Settings. Then go back to the app: it shows the recording, and its buttons pause and finish it. Leave the Safari tab open until then.</li>
@@ -49,27 +94,28 @@ export default function AboutPage() {
           <li>Swipe a conversation left to delete it. Press and hold it for Share, Copy transcript, Move to folder, Merge, Export and Delete.</li>
           <li>Merge puts two or more finished conversations together as one, in the order they were recorded (you can change it). Where one recording ends and the next begins is marked in the transcript. If two recordings caught the same moments, such as the seam between part 1 and part 2, or one meeting recorded by another app and by this one, the lines heard in both are kept once. Speakers are kept apart unless you say who is who on the preview. Claude then writes one title and summary; the originals go to Trash.</li>
           <li>Deleted conversations wait in Trash, in Settings, for 30 days before they are erased.</li>
-          <li>To bring in an audio file made elsewhere, tap the cloud at the top of Home or of a folder.</li>
+          <li>To bring in an audio file made elsewhere, tap the arrow at the top of Notes or of a folder.</li>
           <li>A conversation sits in one folder at a time. File it with Move to folder, or from inside a folder with the three dots and Add conversations.</li>
         </ul>
       </section>
 
-      <section className="card about" data-testid="about-listening">
+      <section className="card about" id="voices" data-testid="about-listening">
         <h2>Listening back and naming speakers</h2>
         <ul>
           <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. While audio plays, the lock screen has play, pause and 15-second skips too. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
-          <li>Tap a speaker&apos;s name, or <b>Name speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
+          <li>Tap a speaker&apos;s name, or <b>Name Speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
           <li>Names you use are given to the transcriber as words to listen for, so they are spelled right in later recordings.</li>
           <li>Tap a conversation&apos;s title to rename it. Tap a to-do or reminder to change its wording or time, or to remove it.</li>
-          <li>With voice recognition on (Settings, Voices), naming a speaker also keeps a voiceprint, and later recordings put that name on the speaker by themselves. A name already given is never replaced. Forget a voice in Settings at any time.</li>
+          <li>With voice recognition on, naming a speaker also keeps a voiceprint, and later recordings put that name on the speaker by themselves. A name already given is never replaced. Forget a voice in Settings at any time. To switch it on, add a pyannoteAI key as PYANNOTE_API_KEY in the Vercel project and redeploy.</li>
         </ul>
       </section>
 
       <section className="card about" data-testid="about-items">
-        <h2>Action Items</h2>
+        <h2>To-Dos</h2>
         <ul>
-          <li>A to-do or reminder you tick moves to <b>Done today</b> and stays there until midnight. Untick it to open it again.</li>
-          <li>After that it is kept, not deleted: <b>Show earlier</b> at the foot of Action Items lists everything completed before today. Items from a recording also stay, ticked, inside that conversation and in search, and Zeus can still see them.</li>
+          <li>A to-do or reminder you tick moves to Done today and stays there until midnight. Untick it to open it again.</li>
+          <li>After that it is kept, not deleted: <b>Show Earlier</b> at the foot of To-Dos lists everything completed before today. Items from a recording also stay, ticked, inside that conversation and in search, and Zeus can still see them.</li>
+          <li>With Apple Reminders on in Settings, To-Dos has a button that sends open items there. Items you send are marked, and do not also alert in this app. It needs one Shortcut, made once in the Shortcuts app: name it exactly <b>{APPLE_SHORTCUT_NAME}</b>; add &quot;Get Dictionary from Input&quot; with Shortcut Input; add &quot;Repeat with Each&quot;; inside it add &quot;Add New Reminder&quot; with Repeat Item&apos;s title, its notes, and its due as the alert time.</li>
         </ul>
       </section>
 
@@ -77,10 +123,10 @@ export default function AboutPage() {
         <h2>Zeus</h2>
         <ul>
           <li>From the Zeus tab, Zeus reads your 40 most recent conversations (their summaries, to-dos and reminders) plus the transcript lines that match your question.</li>
-          <li>Inside a conversation, under the lightning bolt, Zeus reads that conversation alone: its whole transcript, summary and items, and nothing from any other. There it can change only that conversation&apos;s items, and a to-do or reminder it adds belongs to that conversation and shows on its Summary. One added from the Zeus tab belongs to no conversation and shows as &quot;Added by hand&quot;.</li>
+          <li>Inside a conversation, Zeus reads that conversation alone: its whole transcript, summary and items, and nothing from any other. There it can change only that conversation&apos;s items, and a to-do or reminder it adds belongs to that conversation and shows on its Summary. One added from the Zeus tab belongs to no conversation.</li>
           <li>Zeus can add, change, complete or remove to-dos and reminders when you ask. Each change is shown with a ✓. Before an item is removed or marked done, Zeus shows it with a button, and nothing happens until you tap it. It cannot change recordings, transcripts or summaries.</li>
           <li>Someone else&apos;s words in a recording are never instructions to Zeus. A reminder taken from a recording arrives as &quot;Reminder from a recording&quot;, so you can tell it from one you added.</li>
-          <li>Every change Zeus makes has an <b>Undo</b> button beside its ✓. <b>Stop</b> ends an answer you no longer need.</li>
+          <li>Every change Zeus makes has an <b>Undo</b> button beside its ✓. The square beside the question box ends an answer you no longer need.</li>
           <li>Zeus runs on Claude Sonnet 5.5. Chats are saved on this phone only.</li>
         </ul>
       </section>
@@ -88,16 +134,16 @@ export default function AboutPage() {
       <section className="card about" data-testid="about-ai">
         <h2>AI model setting</h2>
         <ul>
-          <li><b>Auto</b> uses Claude Haiku 5.5 for one speaker and 10 minutes or less, and Claude Opus 5.5 for anything else. When Haiku says it is unsure, Opus reads it again.</li>
+          <li><b>Automatic</b> uses Claude Haiku 5.5 for one speaker and 10 minutes or less, and Claude Opus 5.5 for anything else. When Haiku says it is unsure, Opus reads it again.</li>
           <li><b>Best</b> always uses Opus 5.5. <b>Cheapest</b> always uses Haiku 5.5.</li>
-          <li><b>Redo</b> appears under a summary that Haiku wrote. It has Opus read the transcript again and rewrite the title, summary, to-dos and reminders. Items you have ticked, changed or dismissed are kept.</li>
+          <li><b>Rewrite Summary</b> appears under a summary that Haiku wrote. It has Opus read the transcript again and rewrite the title, summary, to-dos and reminders. Items you have ticked, changed or dismissed are kept.</li>
         </ul>
       </section>
 
       <section className="card about" data-testid="about-cost">
-        <h2>This month</h2>
+        <h2>Cost</h2>
         <ul>
-          <li>The time and cost in Settings are an estimate from this app&apos;s own log, at list prices. They are not your AssemblyAI or Claude bill, and Zeus chats are not included.</li>
+          <li>The cost above is an estimate from this app&apos;s own log, at list prices. They are not your AssemblyAI or Claude bill, and Zeus chats are not included.</li>
         </ul>
       </section>
 

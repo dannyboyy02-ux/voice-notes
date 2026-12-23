@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
+import { BackIcon } from "@/components/icons";
 import { eraseRecording, restoreRecording } from "@/lib/client/recordings";
 
 type Trashed = { id: string; title: string | null; started_at: string; deleted_at: string; storage_path: string | null; merged_into?: string | null };
@@ -32,34 +33,27 @@ export default function TrashPage() {
 
   return (
     <>
-      <div className="spread">
-        <h1>Trash</h1>
-        <Link className="btn small secondary" href="/settings">Back</Link>
-      </div>
+      <div className="top"><Link className="icon-btn glass" href="/settings" aria-label="Back to Settings" data-testid="back"><BackIcon /></Link></div>
+      <h1>Trash</h1>
       {!trash ? (
-        <div className="banner">Trash is not switched on yet. Run the newest supabase/setup.sql in Supabase once, then reopen the app. Until then, deleting a recording erases it at once.</div>
+        <div className="banner">Trash needs the database update. Until then, deleting erases at once.</div>
       ) : (
         <>
-          <p className="small muted">Deleted recordings stay here for {KEEP_DAYS} days, then are erased for good along with their transcript and items.</p>
           {message && <div className="banner">{message}</div>}
-          {!list ? (
-            <p className="muted">Loading…</p>
-          ) : list.length === 0 ? (
-            <p className="muted">Trash is empty.</p>
+          {list && (list.length === 0 ? (
+            <p className="muted">Empty</p>
           ) : (
-            <section className="card">
+            <section className="group">
               {list.map((r) => (
                 <div className="item" key={r.id} data-testid="trashed">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div>{r.title ?? "Recording"}</div>
-                    <div className="small muted">
-                      Recorded {new Date(r.started_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} • erased in {daysLeft(r.deleted_at)} days
-                    </div>
-                    {r.merged_into && <div className="small muted" data-testid="trashed-merged">Merged into another conversation. Its audio plays there until this is erased.</div>}
-                    <div className="row" style={{ marginTop: 6 }}>
-                      <button className="btn small" onClick={async () => { const p = await restoreRecording(db, r.id); if (p) setMessage(p); else drop(r.id); }}>Restore</button>
+                    <div className="item-title">{r.title ?? "Recording"}</div>
+                    <div className="small muted">{daysLeft(r.deleted_at)} days left</div>
+                    {r.merged_into && <div className="small muted" data-testid="trashed-merged">Merged</div>}
+                    <div className="row" style={{ marginTop: 8 }}>
+                      <button className="btn small secondary" onClick={async () => { const p = await restoreRecording(db, r.id); if (p) setMessage(p); else drop(r.id); }}>Restore</button>
                       <button
-                        className="btn small danger"
+                        className="btn small secondary" style={{ color: "var(--rec)" }}
                         onClick={async () => {
                           if (!confirm(r.merged_into
                             ? "Erase this recording for good? The conversation it was merged into keeps its transcript but loses this recording's audio. This cannot be undone."
@@ -68,14 +62,14 @@ export default function TrashPage() {
                           if (p) setMessage(p); else drop(r.id);
                         }}
                       >
-                        Erase now
+                        Erase
                       </button>
                     </div>
                   </div>
                 </div>
               ))}
             </section>
-          )}
+          ))}
         </>
       )}
     </>

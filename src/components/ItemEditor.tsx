@@ -26,7 +26,7 @@ export default function ItemEditor({ item, onClose, onSaved }: { item: Item; onC
   };
   const save = () => {
     const clean = text.replace(/\s+/g, " ").trim();
-    if (!clean) return setProblem("Write what needs doing.");
+    if (!clean) return setProblem("It needs some words");
     const due = when ? new Date(when) : null;
     if (due && Number.isNaN(due.getTime())) return setProblem("That date is not valid.");
     const changedTime = (due?.toISOString() ?? null) !== (item.due_at ? new Date(item.due_at).toISOString() : null);
@@ -35,27 +35,29 @@ export default function ItemEditor({ item, onClose, onSaved }: { item: Item; onC
       // A new time is a new alarm: it alerts again, and an unclear item it settles is no longer "needs a look".
       Object.assign(patch, { due_at: due?.toISOString() ?? null, due_local: when ? when.replace("T", " ") : null, notified_at: null, needs_review: false });
       if (due) patch.type = "reminder";
-      if (item.state === "suggested") patch.state = "active";
     }
+    // Saved by its owner, it is no longer a guess, with or without a date.
+    if (item.state === "suggested") Object.assign(patch, { state: "active", needs_review: false });
     void write(patch);
   };
 
   return (
     <div className="sheet-back" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Edit item" onClick={(e) => e.stopPropagation()} data-testid="item-editor">
+        <div className="sheet-title"><h2>{item.due_at || item.type === "reminder" ? "Reminder" : "To-Do"}</h2></div>
         <label className="label" htmlFor="item-text">What</label>
         <textarea id="item-text" className="input" rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />
-        <label className="label" htmlFor="item-when">When (optional)</label>
+        <label className="label" htmlFor="item-when">When</label>
         <div className="row">
           <input id="item-when" className="input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-          {when && <button className="btn small secondary" onClick={() => setWhen("")}>No date</button>}
+          {when && <button className="btn small secondary" onClick={() => setWhen("")}>Clear</button>}
         </div>
         {problem && <div className="banner rec">{problem}</div>}
         <div className="row">
           <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="item-save">Save</button>
-          <button className="btn secondary" disabled={busy} onClick={() => void write({ state: "dismissed" })} data-testid="item-remove">Remove</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>
         </div>
+        <button className="text-btn" style={{ color: "var(--rec)", alignSelf: "center" }} disabled={busy} onClick={() => void write({ state: "dismissed" })} data-testid="item-remove">Remove</button>
       </div>
     </div>
   );

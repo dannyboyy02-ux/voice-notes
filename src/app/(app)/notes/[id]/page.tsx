@@ -5,19 +5,19 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
 import { useApp } from "@/components/AppShell";
+import { AboveBar } from "@/components/TabBar";
 import { useRecorder } from "@/components/RecorderProvider";
-import Bolt from "@/components/Bolt";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
-import { MoreIcon } from "@/components/icons";
+import { BackIcon, BoltIcon, MoreIcon } from "@/components/icons";
 import ItemEditor from "@/components/ItemEditor";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
 import { api } from "@/lib/client/supabase";
-import { duration, stamp, when } from "@/lib/format";
+import { dateTime, duration, runningClock, when } from "@/lib/format";
 import { readPieces, seamText } from "@/lib/merge";
 import { ASSISTANT_NAME, CHEAP_MODEL } from "@/lib/models";
 import { explainFailure } from "@/lib/pipeline/explain";
-import { STATUS_LABEL } from "@/lib/pipeline/steps";
+import { statusLabel } from "@/lib/pipeline/steps";
 import { currentLine, sourcesFor } from "@/lib/playback";
 import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
@@ -29,25 +29,31 @@ type Tab = "summary" | "transcript" | "zeus";
 const TABS: { id: Tab; label: React.ReactNode; name: string }[] = [
   { id: "summary", label: "Summary", name: "Summary" },
   { id: "transcript", label: "Transcript", name: "Transcript" },
-  // The Zeus tab shows the app's lightning bolt, pulsing gently so the small mark is noticed; its name is still read out as "Zeus".
-  { id: "zeus", label: <Bolt size={28} className="bolt-pulse" />, name: ASSISTANT_NAME },
+  { id: "zeus", label: <><BoltIcon size={16} weight={2} /><span>{ASSISTANT_NAME}</span></>, name: ASSISTANT_NAME },
 ];
 
+/** Going back to where this conversation was opened from, or to Notes when it was opened by a notification or a link. */
+function useBack() {
+  const router = useRouter();
+  return () => { if (window.history.length > 1) router.back(); else router.push("/notes"); };
+}
+
 /**
- * One conversation. Along the top: when it was and how long, with three dots for Share, Copy transcript,
- * Move to folder, Export and Delete. Beneath the title, three tabs: Summary (with its to-dos, reminders
- * and the audio), Transcript, and Zeus (a chat about this conversation alone). There is no back button:
- * the tab bar at the foot of the screen is the way out.
+ * One conversation: back and three dots (Share, Copy transcript, Move to folder, Export and Delete), its title,
+ * when it was and how long, and three parts: Summary (with its to-dos), Transcript, and Zeus (a chat about this
+ * conversation alone). The audio player floats above the bottom bar.
  */
 function Note() {
   const { db, merging, notify } = useApp();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const back = useBack();
   const jumpTo = useSearchParams().get("t");
   const [rec, setRec] = useState<Recording | null | undefined>(undefined);
   const [items, setItems] = useState<Item[]>([]);
+  const [now, setNow] = useState(0);
   const [lines, setLines] = useState<Utterance[]>([]);
-  const [message, setMessage] = useState("");
+  const [folder, setFolder] = useState<string | null>(null);
   const [naming, setNaming] = useState<string[] | null>(null);
   const [knownNames, setKnownNames] = useState<string[]>([]);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -65,6 +71,7 @@ function Note() {
     ]);
     setRec((r.data as Recording) ?? null);
     setItems((i.data as Item[]) ?? []);
+    setNow(Date.now());
     setLines((u.data as unknown as Utterance[]) ?? []);
   }, [db, id, merging]);
   useEffect(() => {
@@ -72,10 +79,18 @@ function Note() {
     (async () => { if (live) await load(); })();
     return () => { live = false; };
   }, [load]);
+  const folderId = rec?.folder_id ?? null;
+  useEffect(() => {
+    if (!folderId) return;
+    let live = true;
+    void db.from("folders").select("name").eq("id", folderId).maybeSingle().then(({ data }) => { if (live) setFolder((data as { name: string } | null)?.name ?? null); });
+    return () => { live = false; };
+  }, [db, folderId]);
 
   const processing = !!rec && rec.status !== "ready" && rec.status !== "failed";
   useLive(load, processing ? 3000 : null);
 
+  const { engaged, recording } = useRecorder();
   // The audio: one player for the whole conversation (a merged one plays each original's stretch in turn).
   const pieces = rec ? readPieces(rec.merged_from) : null;
   const sources = rec && !rec.audio_deleted_at && (rec.storage_path || pieces) ? sourcesFor(rec, pieces) : [];
@@ -91,7 +106,7 @@ function Note() {
     return data?.signedUrl ?? null;
   }, [db, id, ownPath]);
   const totalMs = rec?.duration_ms ?? lines.at(-1)?.end_ms ?? 0;
-  const player = usePlayer(sources, sign, totalMs, rec?.title || "Conversation", useRecorder().engaged);
+  const player = usePlayer(sources, sign, totalMs, rec?.title || "Conversation", engaged);
   const starts = lines.map((l) => l.start_ms);
   const speaking = player.playing || player.ms > 0 ? currentLine(starts, player.ms) : -1;
 
@@ -117,10 +132,8 @@ function Note() {
   if (rec === null) return <p className="muted">This recording was not found.</p>;
 
   const act = async (action: "retry" | "redo") => {
-    setMessage("");
     const res = await api<{ error?: string }>(`/api/recordings/${id}/action`, { action });
-    if (res.status !== 200) setMessage(`Could not do that: ${res.data.error ?? res.status}`);
-    else setMessage(action === "redo" ? "Redoing with the best model. This takes about a minute." : "Trying again.");
+    if (res.status !== 200) notify(`Could not do that: ${res.data.error ?? res.status}`);
     await load();
   };
   const names: SpeakerNames = readNames(rec.speaker_names);
@@ -155,92 +168,85 @@ function Note() {
 
   const group = (title: string, list: Item[]) =>
     list.length > 0 && (
-      <>
-        <div className="label">{title}</div>
-        {list.map((i) => (
-          <div className="item" key={i.id}>
-            <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>
-            <button className="item-text" onClick={() => setEditing(i)} aria-label={`Edit: ${i.text}`} data-testid="item-edit">
-              {applyNames(i.text, names)}{" "}
-              {i.due_at && <span className="pill">{when(i.due_at)}</span>}
-              {!i.due_at && i.said && <span className="pill warn">“{i.said}”</span>}
-            </button>
-          </div>
-        ))}
-      </>
+      <section className="section">
+        <h2>{title}</h2>
+        <div className="group">
+          {list.map((i) => (
+            <div className="item" key={i.id}>
+              {i.state !== "suggested" && <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>}
+              <div className="item-body">
+                <button className={`item-text${i.state === "done" ? " done" : ""}`} onClick={() => setEditing(i)} aria-label={`Edit: ${i.text}`} data-testid="item-edit">{applyNames(i.text, names)}</button>
+                {i.due_at ? <span className="small"><span className={`date${i.state === "active" && new Date(i.due_at).getTime() < now ? " late" : ""}`}>{when(i.due_at)}</span></span>
+                  : i.said && <span className="small muted">“{i.said}”</span>}
+              </div>
+              {i.state === "suggested" && <button className="btn small soft" onClick={() => setEditing(i)}>{i.type === "reminder" ? "Set Date" : "Review"}</button>}
+            </div>
+          ))}
+        </div>
+      </section>
     );
   const labels = [...new Set(lines.map((l) => l.speaker))];
-  const waiting = processing ? "It appears here once the recording has been processed." : "There is none for this recording.";
 
   return (
     <>
-      <div className="spread">
-        <div className="small muted" data-testid="note-when">
-          {new Date(rec.started_at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
-          {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}
-        </div>
-        <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Conversation options" aria-haspopup="dialog" data-testid="note-options"><MoreIcon /></button>
+      <div className="top">
+        <button className="icon-btn glass" onClick={back} aria-label="Back" data-testid="back"><BackIcon /></button>
+        <button className="icon-btn glass" onClick={() => setMenu(true)} aria-label="Conversation options" aria-haspopup="dialog" data-testid="note-options"><MoreIcon /></button>
       </div>
-      {titleDraft === null ? (
-        <h1><button className="title-edit" onClick={() => setTitleDraft(rec.title ?? "")} aria-label={`Rename: ${rec.title ?? "Untitled recording"}`} data-testid="note-title">{rec.title ?? "Untitled recording"}</button></h1>
-      ) : (
-        <form onSubmit={(e) => { e.preventDefault(); void saveTitle(); }}>
-          <input className="input title-input" autoFocus maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => void saveTitle()} aria-label="Title" data-testid="title-input" />
-        </form>
-      )}
+      <div className="note-head">
+        {titleDraft === null ? (
+          <h1 className="note-title"><button className="title-edit" onClick={() => setTitleDraft(rec.title ?? "")} aria-label={`Rename: ${rec.title ?? "Untitled recording"}`} data-testid="note-title">{rec.title ?? (processing ? "New recording" : "Untitled recording")}</button></h1>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); void saveTitle(); }}>
+            <input className="input title-input" autoFocus maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => void saveTitle()} aria-label="Title" data-testid="title-input" />
+          </form>
+        )}
+        <div className="small muted" data-testid="note-when">
+          {dateTime(rec.started_at)}
+          {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}{folderId && folder ? ` · ${folder}` : ""}
+        </div>
+      </div>
       {rec.status !== "ready" && (
         <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status" role="status">
           <span>
-            {STATUS_LABEL[rec.status]}{processing ? "…" : ""}
+            {statusLabel(rec)}
             {rec.status === "failed" && rec.last_error ? `: ${explainFailure(rec.failed_step, rec.last_error)}` : ""}
-            {processing && rec.attempts > 1 ? ` (attempt ${rec.attempts} of 3)` : ""}
             {/* The raw error, for support, when it was put into plain words above. */}
             {rec.status === "failed" && rec.last_error && explainFailure(rec.failed_step, rec.last_error) !== rec.last_error && (
               <details className="small" data-testid="error-details"><summary>Details</summary><span className="mono">{rec.last_error}</span></details>
             )}
           </span>
-          {rec.status === "failed" && <button className="btn small" onClick={() => act("retry")}>Retry</button>}
+          {rec.status === "failed" && <button className="btn small secondary" onClick={() => act("retry")}>Retry</button>}
         </div>
       )}
-      {message && <div className="banner">{message}</div>}
 
-      <div className="headers" role="tablist" aria-label="Parts of this conversation">
+      <div className="seg" role="tablist" aria-label="Parts of this conversation">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} aria-label={t.name} className={tab === t.id ? "on" : ""} onClick={() => { setTab(t.id); if (t.id === "summary") void load(); }} data-testid={`tab-${t.id}`}>{t.label}</button>
         ))}
       </div>
-      {tab !== "zeus" && sources.length > 0 && <PlayerBar player={player} totalMs={totalMs} />}
+      {tab !== "zeus" && sources.length > 0 && !recording && <AboveBar><PlayerBar player={player} totalMs={totalMs} /></AboveBar>}
 
       {tab === "summary" && (
         <>
-          {rec.summary ? <p data-testid="note-summary">{applyNames(rec.summary, names)}</p> : <p className="muted">No summary yet. {waiting}</p>}
-
-          {items.length > 0 && (
-            <section className="card">
-              {group("To-dos", items.filter((i) => i.type === "todo" && i.state !== "suggested"))}
-              {group("Reminders", items.filter((i) => i.type === "reminder" && i.state !== "suggested"))}
-              {group("Needs a look", items.filter((i) => i.state === "suggested"))}
-            </section>
+          {rec.summary ? <p className="summary" data-testid="note-summary">{applyNames(rec.summary, names)}</p> : !processing && <p className="summary muted">No summary</p>}
+          {group("To-Dos", items.filter((i) => i.state !== "suggested"))}
+          {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"))}
+          {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"))}
+          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 4px" }} data-testid="audio-missing">Audio no longer kept</p>}
+          {/* Offered only where the cheaper model did the reading: the best model would only read it the same again. */}
+          {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
+            <button className="btn secondary" onClick={() => act("redo")} data-testid="redo">Rewrite Summary</button>
           )}
-
-          <section className="card">
-            {rec.audio_deleted_at && <p className="small muted">The audio was deleted 30 days after processing. The transcript stays.</p>}
-            {player.missing && sources.length > 0 && <p className="small muted" data-testid="audio-missing">The audio is no longer kept. The transcript stays.</p>}
-            {/* Redo has the best model read the transcript again. Offered only where the cheaper model did the
-                reading: a recording the best model already read would just be read again by the same model. */}
-            {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
-              <button className="btn secondary" onClick={() => act("redo")} data-testid="redo">Redo</button>
-            )}
-          </section>
         </>
       )}
 
       {tab === "transcript" && (
         lines.length > 0 ? (
-          <section className="card" data-testid="transcript">
+          <section className="transcript" data-testid="transcript">
             <div className="spread">
-              <span className="label">{labels.length > 1 ? `${labels.length} speakers` : "One speaker"}</span>
-              <button className="btn small secondary" onClick={() => openNaming(labels)} data-testid="name-speakers">{Object.keys(names).length ? "Rename speakers" : "Name speakers"}</button>
+              <span className="small muted">{labels.length > 1 ? `${labels.length} speakers` : "1 speaker"}</span>
+              <button className="text-btn" onClick={() => openNaming(labels)} data-testid="name-speakers">{Object.keys(names).length ? "Rename Speakers" : "Name Speakers"}</button>
             </div>
             {lines.map((l, i) => (
               <div key={l.idx}>
@@ -250,22 +256,25 @@ function Note() {
                 {/* Tap a line to play from there; the line being spoken is marked. */}
                 <div id={`u-${l.start_ms}`} role="button" tabIndex={0} className={`line-play${i === speaking ? " now" : nearest === l.start_ms && speaking < 0 ? " jump" : ""}`}
                   onClick={() => player.playAt(l.start_ms)} onKeyDown={(e) => { if (e.key === "Enter") player.playAt(l.start_ms); }} aria-current={i === speaking ? "true" : undefined} data-testid="line">
-                  <button className="spk-name" onClick={(e) => { e.stopPropagation(); openNaming(labels); }} aria-label={`Name ${speakerName(l.speaker, names)}`}>{speakerName(l.speaker, names)}</button>{" "}
-                  <span className="small muted">{stamp(l.start_ms)}</span>
-                  <div>{l.text}</div>
+                  <span className={`voice voice-${labels.indexOf(l.speaker) % 6}`} aria-hidden="true">{(names[l.speaker] ?? l.speaker)[0]?.toUpperCase()}</span>
+                  <div className="said">
+                    <div>
+                      <button className="spk-name" onClick={(e) => { e.stopPropagation(); openNaming(labels); }} aria-label={`Name ${speakerName(l.speaker, names)}`}>{speakerName(l.speaker, names)}</button>{" "}
+                      <span className="at">{runningClock(l.start_ms)}</span>
+                    </div>
+                    <div>{l.text}</div>
+                  </div>
                 </div>
               </div>
             ))}
           </section>
-        ) : (
-          <p className="muted">No transcript yet. {waiting}</p>
-        )
+        ) : !processing && <p className="summary muted">No transcript</p>
       )}
 
       {tab === "zeus" && (
         lines.length > 0
           ? <ZeusChat embedded initialNoteId={id} title={rec.title ?? "this recording"} />
-          : <p className="muted">{ASSISTANT_NAME} can answer questions about this conversation once it has a transcript.</p>
+          : !processing && <p className="summary muted">No transcript</p>
       )}
 
       {naming && (

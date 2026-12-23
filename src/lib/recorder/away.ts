@@ -4,7 +4,7 @@
  * iPhone decides whether a web app's microphone stays on then; the page is not asked. In WebKit the answer
  * depends on the program hosting the page (RealtimeMediaSourceCenter::shouldInterruptAudioOnPageVisibilityChange),
  * and it can change with an iOS update. So nothing here assumes an answer: the recorder measures how much audio
- * really arrived, tells the owner, and remembers the result for the hint on the Record screen.
+ * really arrived and says so when some is missing.
  */
 
 /** With the microphone off for longer than this, the recording is saved and ended rather than picked up again. */
@@ -21,19 +21,4 @@ export function missingMs(spanMs: number, bytes: number, bytesPerMs: number): nu
   const missing = spanMs - bytes / bytesPerMs;
   // Speech and silence compress differently, so a modest shortfall is not a gap.
   return missing < Math.max(3_000, spanMs * 0.3) ? 0 : Math.round(Math.min(missing, spanMs));
-}
-
-export type AwayResult = "kept" | "lost";
-const KEY = "voice-notes-away";
-
-export function readAwayResult(): AwayResult | null {
-  try {
-    const v = localStorage.getItem(KEY);
-    return v === "kept" || v === "lost" ? v : null;
-  } catch {
-    return null;
-  }
-}
-export function saveAwayResult(r: AwayResult): void {
-  try { localStorage.setItem(KEY, r); } catch { /* only the hint on the Record screen depends on it */ }
 }

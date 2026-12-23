@@ -5,6 +5,10 @@ import { getConfig, getSupabase } from "./supabase";
 /** "checking" is the state before the first look has finished: nothing is known yet, so nothing is claimed. */
 export type PushState = "checking" | "on" | "off" | "denied" | "unsupported" | "needs-install" | "not-configured" | "iphone-app";
 
+/** Set when the owner switched notifications off here. iPhone still says they are allowed, so it has to be remembered. */
+const OFF_KEY = "voice-notes-push-off";
+const switchedOff = () => { try { return localStorage.getItem(OFF_KEY) === "1"; } catch { return false; } };
+
 function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
   const pad = "=".repeat((4 - (b64url.length % 4)) % 4);
   const raw = atob((b64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
@@ -37,7 +41,7 @@ export async function checkPush(): Promise<PushState | null> {
     return ios && !isHomeScreenApp() ? "needs-install" : "unsupported";
   }
   if (Notification.permission === "denied") return "denied";
-  if (Notification.permission !== "granted") return "off";
+  if (Notification.permission !== "granted" || switchedOff()) return "off";
   const cfg = await getConfig().catch(() => null);
   if (!cfg) return null;
   if (!cfg.vapidPublicKey) return "not-configured";
@@ -70,5 +74,22 @@ export async function checkPush(): Promise<PushState | null> {
 export async function enablePush(): Promise<PushState | null> {
   if (!("Notification" in window)) return checkPush();
   await Notification.requestPermission();
+  try { localStorage.removeItem(OFF_KEY); } catch { /* private browsing: nothing was remembered either */ }
   return checkPush();
+}
+
+/** Stops notifications on this phone: the server forgets its address first, then the phone does. */
+export async function disablePush(): Promise<PushState | null> {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) {
+      const { error } = await (await getSupabase()).from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+      if (error) return null;
+      await sub.unsubscribe();
+    }
+    localStorage.setItem(OFF_KEY, "1");
+    return "off";
+  } catch {
+    return null;
+  }
 }

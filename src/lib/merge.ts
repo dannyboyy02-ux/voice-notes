@@ -353,10 +353,10 @@ export function mergeItems<T extends MergeItem>(items: T[], plan: MergePlan): T[
   return chosen;
 }
 
-/** A gap in plain words: "12 min", "23 h 42 m", "3 days". */
+/** A gap in plain words: "12 min", "23 hr 42 min", "3 days". */
 export function gapText(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
-  if (minutes < 48 * 60) return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} m` : `${minutes / 60} h`;
+  if (minutes < 48 * 60) return minutes % 60 ? `${Math.floor(minutes / 60)} hr ${minutes % 60} min` : `${minutes / 60} hr`;
   return `${Math.round(minutes / 1440)} days`;
 }
 

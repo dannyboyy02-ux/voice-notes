@@ -33,18 +33,18 @@ export default function SpeakerSheet({ labels, names, samples, known, onSave, on
   return (
     <div className="sheet-back" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Name the speakers" onClick={(e) => e.stopPropagation()} data-testid="speaker-sheet">
-        <div className="sheet-title"><b>Who is speaking?</b><span className="small muted">Names are used in the transcript, summary and to-dos, and by Zeus.</span></div>
+        <div className="sheet-title"><h2>Who is speaking?</h2></div>
         <datalist id="known-names">{known.map((n) => <option key={n} value={n} />)}</datalist>
         {labels.map((l) => (
-          <label key={l} className="card" style={{ gap: 6 }}>
-            <span className="small muted">Speaker {l}{samples[l]?.[0] ? `: “${samples[l][0]}”` : ""}</span>
-            <input className="input" list="known-names" maxLength={MAX_NAME} placeholder={`Name for Speaker ${l}`} value={draft[l] ?? ""}
+          <label key={l} className="card" style={{ gap: 8 }}>
+            <b>Speaker {l}</b>{samples[l]?.[0] && <span className="small muted two-line">“{samples[l][0]}”</span>}
+            <input className="input" list="known-names" maxLength={MAX_NAME} placeholder="Name" value={draft[l] ?? ""}
               onChange={(e) => setDraft((d) => ({ ...d, [l]: e.target.value }))} aria-label={`Name for Speaker ${l}`} />
           </label>
         ))}
         {problem && <div className="banner rec">{problem}</div>}
         <div className="row">
-          <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="speaker-save">{busy ? "Saving…" : "Save names"}</button>
+          <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="speaker-save">{busy ? "Saving…" : "Save"}</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>
         </div>
       </div>

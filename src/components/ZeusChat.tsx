@@ -3,25 +3,25 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "./AppShell";
-import Bolt from "./Bolt";
+import { useEscape } from "@/lib/client/use-escape";
+import { ChevronIcon, ClockIcon, PlusIcon, SendIcon } from "./icons";
+import ScreenTop from "./ScreenTop";
 import SwipeToDelete from "./SwipeToDelete";
+import { AboveBar } from "./TabBar";
 import ZeusAnswer from "./ZeusConfirm";
 import { chatTitle, loadChats, removeChat, saveChat, type SavedChat, type Turn } from "@/lib/client/chats";
 import { accessToken } from "@/lib/client/supabase";
-import { ago } from "@/lib/format";
+import { when } from "@/lib/format";
 import { ASSISTANT_NAME } from "@/lib/models";
 import { settleConfirm } from "@/lib/zeus-confirm";
 
 const STARTERS_ALL = ["What decisions and actions are outstanding?", "What should I prioritize this week?", "What reminders are coming up?"];
-const STARTERS_ONE = ["Summarize the key decisions", "Who agreed to do what?", "What was left unresolved?"];
-// One sample question sits in the question box as the hint for what to type.
-const GUIDE_ALL = STARTERS_ALL[1];
-const GUIDE_ONE = STARTERS_ONE[1];
+const STARTERS_ONE = ["What was decided?", "Who agreed to do what?", "What was left unresolved?"];
 
 /**
- * The chat with Zeus. On its own screen it has the bolt, History and New chat along the top. Embedded in a
- * conversation's Zeus tab it is always about that conversation, drops that top row, and picks up the last
- * chat held about it on this phone.
+ * The chat with Zeus. On its own screen it has earlier chats and a new chat along the top. Embedded in a
+ * conversation's Zeus part it is always about that conversation, and picks up the last chat held about it
+ * on this phone. The question box floats just above the bottom bar.
  */
 export default function ZeusChat({ initialNoteId, title = null, embedded = false }: { initialNoteId: string | null; title?: string | null; embedded?: boolean }) {
   const { db, refreshOverdue } = useApp();
@@ -108,81 +108,73 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
   const newChat = () => { setChatId(crypto.randomUUID()); setTurns([]); setNoteId(noteParam); setHistory(null); };
   const open = (c: SavedChat) => { setChatId(c.id); setTurns(c.turns); setNoteId(c.noteId); setNoteTitle(c.noteTitle); setHistory(null); };
 
-  if (history) {
-    return (
-      <>
-        <div className="spread">
-          <h1>Chat history</h1>
-          <button className="btn small secondary" onClick={() => setHistory(null)}>Back</button>
-        </div>
-        {history.length === 0 ? (
-          <p className="muted">No saved chats yet.</p>
-        ) : (
-          <section className="card">
-            <div className="small muted">Kept on this phone only. Swipe left to delete.</div>
-            {history.map((c) => (
-              <SwipeToDelete key={c.id} label={c.title} onDelete={() => setHistory(removeChat(c.id))}>
-                <button className="item list-link" style={{ width: "100%", background: "none", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => open(c)} data-testid="saved-chat">
-                  <div>
-                    <div>{c.title}</div>
-                    <div className="small muted">{ago(c.updatedAt)}{c.noteTitle ? ` · ${c.noteTitle}` : ""}</div>
-                  </div>
-                </button>
-              </SwipeToDelete>
-            ))}
-          </section>
-        )}
-      </>
-    );
-  }
-
+  const starters = noteId ? STARTERS_ONE : STARTERS_ALL;
   return (
-    // The chat fills the screen: the bolt at the top, the question bar resting just above the tab bar.
     <div className="chat" data-testid="zeus-chat">
-      {embedded ? (
-        turns.length > 0 && <div style={{ textAlign: "right" }}><button className="btn small secondary" onClick={newChat} disabled={busy}>New chat</button></div>
-      ) : (
-        <div className="spread">
-          <h1 className="zeus-mark" aria-label={ASSISTANT_NAME}><Bolt size={34} /></h1>
-          <div className="row">
-            <button className="btn small secondary" onClick={() => setHistory(loadChats())} disabled={busy}>History</button>
-            {turns.length > 0 && <button className="btn small secondary" onClick={newChat} disabled={busy}>New chat</button>}
-          </div>
-        </div>
+      {!embedded ? (
+        <ScreenTop title={ASSISTANT_NAME}>
+          <button className="icon-btn glass" onClick={() => setHistory(loadChats())} disabled={busy} aria-label="Earlier chats" data-testid="chat-history"><ClockIcon /></button>
+          {turns.length > 0 && <button className="icon-btn glass" onClick={newChat} disabled={busy} aria-label="New chat"><PlusIcon /></button>}
+        </ScreenTop>
+      ) : turns.length > 0 && (
+        <button className="text-btn" style={{ alignSelf: "flex-end", margin: "-10px 0" }} onClick={newChat} disabled={busy}>New Chat</button>
       )}
       {/* Shown only when the chat is about one recording, so it is clear which one and how to widen it. */}
       {noteId && !embedded && (
-        <p className="small muted" data-testid="zeus-scope">
-          Asking about <b>{noteTitle ?? "…"}</b>, with its full transcript. <Link href="/zeus" onClick={() => { setNoteId(null); setTurns([]); setChatId(crypto.randomUUID()); }}>Ask across all recordings</Link>
-        </p>
+        <div className="spread small" data-testid="zeus-scope">
+          <span className="muted two-line">{noteTitle ?? "…"}</span>
+          <Link href="/zeus" className="text-btn" style={{ textDecoration: "none", display: "flex", alignItems: "center", flex: "none" }} onClick={() => { setNoteId(null); setTurns([]); setChatId(crypto.randomUUID()); }}>All Notes</Link>
+        </div>
       )}
 
       {turns.length === 0 && (
-        <section className="card">
-          <div className="label">How can I help?</div>
-          {(noteId ? STARTERS_ONE : STARTERS_ALL).map((s) => (
-            <button key={s} className="btn secondary" style={{ justifyContent: "flex-start", textAlign: "left" }} onClick={() => ask(s)}>{s}</button>
-          ))}
-        </section>
+        <div className="group">
+          {starters.map((s) => <button key={s} className="line" onClick={() => ask(s)}><span>{s}</span><ChevronIcon /></button>)}
+        </div>
       )}
 
       {turns.map((t, i) => (
-        <div key={i} className="card" style={t.role === "user" ? { background: "var(--accent-soft)", marginLeft: 32 } : { marginRight: 16 }} data-testid={`turn-${t.role}`}>
-          <div className="label">{t.role === "user" ? "You" : ASSISTANT_NAME}</div>
-          <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} aria-live={t.role === "assistant" && i === turns.length - 1 ? "polite" : undefined}>
-            {!t.content ? (busy && i === turns.length - 1 ? "Thinking…" : "")
-              : t.role === "assistant" ? <ZeusAnswer content={t.content} disabled={busy} onSettle={(raw, outcome) => settle(i, raw, outcome)} />
-                : t.content}
-          </div>
+        <div key={i} className={`turn ${t.role}`} data-testid={`turn-${t.role}`} aria-live={t.role === "assistant" && i === turns.length - 1 ? "polite" : undefined}>
+          {!t.content ? (busy && i === turns.length - 1 ? <span className="muted">Thinking…</span> : "")
+            : t.role === "assistant" ? <ZeusAnswer content={t.content} disabled={busy} onSettle={(raw, outcome) => settle(i, raw, outcome)} />
+              : t.content}
         </div>
       ))}
 
-      <form className="row chat-bar" onSubmit={(e) => { e.preventDefault(); void ask(draft); }} data-testid="chat-bar">
-        <input className="input" placeholder={noteId ? GUIDE_ONE : GUIDE_ALL} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`Ask ${ASSISTANT_NAME}`} />
-        {busy
-          ? <button type="button" className="btn secondary" onClick={() => stopper.current?.abort()} data-testid="zeus-stop">Stop</button>
-          : <button className="btn" disabled={!draft.trim()}>Ask</button>}
-      </form>
+      <AboveBar>
+        <form className="ask glass" onSubmit={(e) => { e.preventDefault(); void ask(draft); }} data-testid="chat-bar">
+          <input placeholder={noteId ? "Ask about this conversation" : `Ask ${ASSISTANT_NAME}`} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`Ask ${ASSISTANT_NAME}`} enterKeyHint="send" />
+          {busy
+            ? <button type="button" className="icon-btn" onClick={() => stopper.current?.abort()} aria-label="Stop" data-testid="zeus-stop"><i /></button>
+            : <button className={`icon-btn${draft.trim() ? " ready" : ""}`} disabled={!draft.trim()} aria-label="Send"><SendIcon /></button>}
+        </form>
+      </AboveBar>
+      {history && <Earlier list={history} onOpen={open} onRemove={(id) => setHistory(removeChat(id))} onClose={() => setHistory(null)} />}
+    </div>
+  );
+}
+
+/** Chats held before, kept on this phone. */
+function Earlier({ list, onOpen, onRemove, onClose }: { list: SavedChat[]; onOpen: (c: SavedChat) => void; onRemove: (id: string) => void; onClose: () => void }) {
+  useEscape(onClose);
+  return (
+    <div className="sheet-back" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Earlier chats" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-title"><h2>Earlier Chats</h2></div>
+        {list.length === 0 ? <p className="muted" style={{ padding: "0 4px" }}>None</p> : (
+          <div className="group">
+            {list.map((c) => (
+              <SwipeToDelete key={c.id} label={c.title} onDelete={() => onRemove(c.id)}>
+                <button className="item list-link" style={{ width: "100%", background: "none", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => onOpen(c)} data-testid="saved-chat">
+                  <span>{c.title}</span>
+                  <span className="small muted">{when(c.updatedAt)}{c.noteTitle ? ` · ${c.noteTitle}` : ""}</span>
+                </button>
+              </SwipeToDelete>
+            ))}
+          </div>
+        )}
+        <button className="btn secondary" onClick={onClose}>Close</button>
+      </div>
     </div>
   );
 }
