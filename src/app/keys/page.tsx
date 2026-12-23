@@ -43,7 +43,7 @@ export default function Keys() {
   const [keys, setKeys] = useState<{ publicKey: string; privateKey: string } | null>(null);
   return (
     <main className="page">
-      <div className="spread">
+      <div className="top">
         <h1>Notification keys</h1>
         <Link className="btn small secondary" href="/" data-testid="back">Back</Link>
       </div>

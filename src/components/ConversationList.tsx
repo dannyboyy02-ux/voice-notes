@@ -9,6 +9,7 @@ import { statusLabel } from "@/lib/pipeline/steps";
 import type { Folder } from "@/lib/types";
 import { useApp } from "./AppShell";
 import ConversationMenu, { type ConversationRow } from "./ConversationMenu";
+import SectionHead from "./SectionHead";
 import SwipeToDelete from "./SwipeToDelete";
 
 export type { ConversationRow } from "./ConversationMenu";
@@ -21,7 +22,7 @@ export type ExtraRow = { key: string; startedAt: string; row: React.ReactNode };
  * Conversations, grouped by day. Swipe a row left to delete it; press and hold it for a closer look at it
  * (when, how long, how many speakers, its summary) with Share, Copy, Move to folder, Export and Delete beneath.
  */
-export default function ConversationList({ rows, extra = [], showFolder = true, onChanged }: { rows: ConversationRow[]; extra?: ExtraRow[]; /** False inside a folder, where naming the folder on every row says nothing. */ showFolder?: boolean; onChanged: () => void | Promise<void> }) {
+export default function ConversationList({ rows, extra = [], showFolder = true, partial = false, onChanged }: { rows: ConversationRow[]; extra?: ExtraRow[]; /** False inside a folder, where naming the folder on every row says nothing. */ showFolder?: boolean; /** True when older ones were left out, so the last day shown may hold more and its count is not given. */ partial?: boolean; onChanged: () => void | Promise<void> }) {
   const { db, trash, folders, notify } = useApp();
   const [folderList, setFolderList] = useState<Folder[]>([]);
   // Goes up when the menu may have made or renamed a folder, so the names shown on rows are read again.
@@ -85,9 +86,9 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
 
   return (
     <>
-      {days.map((d) => (
+      {days.map((d, i) => (
         <section className="section" key={d.name}>
-          <h2>{d.name}</h2>
+          <SectionHead title={d.name}>{partial && i === days.length - 1 ? null : `${d.rows.length} note${d.rows.length === 1 ? "" : "s"}`}</SectionHead>
           <div className="group">{d.rows.map((x) => x.row)}</div>
         </section>
       ))}

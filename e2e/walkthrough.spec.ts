@@ -559,11 +559,11 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Folders tab: the folder, its count, its conversations; rename; remove one; delete the folder
   await page.getByRole("link", { name: "Folders" }).click();
   await expect(page.getByTestId("folder")).toContainText("Dock project");
-  await expect(page.getByTestId("folder")).toHaveText("Dock project2");
-  await expect(page.getByTestId("unfiled")).toHaveText("Not in a folder2");
+  await expect(page.getByTestId("folder")).toHaveText("Dock project2 notes");
+  await expect(page.getByTestId("unfiled")).toHaveText("Not in a folder2 notes");
   await shot(page, "16-folders");
   await page.getByTestId("folder").click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock project");
   await expect(page.getByTestId("note")).toHaveCount(2);
   // Inside a folder the rows do not repeat the folder's name.
   await expect(page.getByTestId("row-folder")).toHaveCount(0);
@@ -573,7 +573,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("note-when")).toContainText("Dock project");
   // Back goes to where it was opened from: the folder.
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock project");
   // Top right of a folder: search, import, and three dots holding Add conversations, Rename folder and Delete folder
   await expect(page.getByRole("button", { name: "Search this folder" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Import audio" })).toBeVisible();
@@ -585,7 +585,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("folder-menu")).toHaveCount(0);
   await page.getByLabel("Folder name").fill("Dock repair");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock repair");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock repair");
   await page.getByTestId("note").filter({ hasText: "2027 Budget Review" }).click({ button: "right" });
   await page.getByRole("button", { name: /Move to folder/ }).click();
   await page.getByRole("button", { name: "Remove from folder" }).click();
@@ -643,10 +643,10 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await shot(page, "18-new-folder");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("New folder name")).toHaveCount(0);
-  await expect(page.getByTestId("folder")).toHaveText("Taxes0");
+  await expect(page.getByTestId("folder")).toHaveText("TaxesEmpty");
   // What is in no folder has a screen of its own, with nothing to rename or delete.
   await page.getByTestId("unfiled").click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Not in a folder");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not in a folder");
   await expect(page.getByTestId("note")).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Folder options" })).toHaveCount(0);
 

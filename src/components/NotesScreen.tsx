@@ -97,16 +97,16 @@ export default function NotesScreen() {
   return (
     <>
       <ScreenTop title="Notes">
-        <button className="icon-btn glass" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button>
+        <button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button>
         <ImportButton onMessage={(text) => notify(text)}><ImportIcon /></ImportButton>
       </ScreenTop>
       {problem && (
-        <div className="banner rec" role="status" data-testid="load-problem">
+        <div className="banner" role="status" data-testid="load-problem">
           <span>Could not load your notes</span>
           <button className="btn small secondary" onClick={() => void load()}>Try Again</button>
         </div>
       )}
-      <ConversationList rows={rows} extra={extra} onChanged={load} />
+      <ConversationList rows={rows} extra={extra} partial={(recordings?.length ?? 0) >= shown} onChanged={load} />
       {recordings && !problem && rows.length + extra.length === 0 && <p className="muted">No notes yet</p>}
       {(recordings?.length ?? 0) >= shown && (
         <button className="btn secondary" onClick={() => setShown((n) => n + PAGE)} data-testid="show-more">Show More</button>

@@ -15,8 +15,5 @@ export function readTheme(): Theme {
 export function applyTheme(theme: Theme): void {
   if (theme === "dark") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
-  // Keep the phone's status bar in step with the page.
-  const light = theme === "light" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: light)").matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#f2f3f7" : "#0b0c0e");
   try { localStorage.setItem(KEY, theme); } catch { /* the look still applies for this visit */ }
 }

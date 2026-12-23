@@ -7,6 +7,7 @@ import ItemEditor from "@/components/ItemEditor";
 import { applyNames, readNames } from "@/lib/speakers";
 import { PlusIcon, SearchIcon } from "@/components/icons";
 import ScreenTop from "@/components/ScreenTop";
+import SectionHead from "@/components/SectionHead";
 import SearchScreen from "@/components/SearchScreen";
 import { enablePush, type PushState } from "@/lib/client/push";
 import { APPLE_MAX_ITEMS, appleRemindersLink } from "@/lib/apple";
@@ -116,7 +117,7 @@ export default function TodosPage() {
   };
   const toggle = (i: Item) => patch([i.id], { state: i.state === "done" ? "active" : "done" });
 
-  const header = <ScreenTop title="To-Dos"><button className="icon-btn glass" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
+  const header = <ScreenTop title="To-Dos"><button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
   if (!items) return header;
   const nowMs = Date.now();
   const active = items.filter((i) => i.state === "active");
@@ -148,10 +149,10 @@ export default function TodosPage() {
   };
 
   const row = (i: Item) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} />;
-  const section = (title: string, list: Item[], alert = false) =>
+  const section = (title: string, list: Item[]) =>
     list.length > 0 && (
       <section className="section">
-        <h2 className={alert ? "alert" : ""}>{title}</h2>
+        <SectionHead title={title}>{list.length}</SectionHead>
         <div className="group">{list.map(row)}</div>
       </section>
     );
@@ -178,11 +179,11 @@ export default function TodosPage() {
           <button className="btn small secondary" onClick={async () => { await patch(sent, { apple_sent_at: null }); setSent([]); }}>Undo</button>
         </div>
       )}
-      {section("Overdue", overdue, true)}
+      {section("Overdue", overdue)}
       {section("Upcoming", upcoming)}
 
       <section className="section">
-        <h2>No date</h2>
+        <SectionHead title="No date">{undated.length || null}</SectionHead>
         <div className="group">
           <form className="new-item line" onSubmit={add}>
             <PlusIcon size={24} weight={2.2} />
@@ -194,8 +195,8 @@ export default function TodosPage() {
       </section>
 
       {[["Needs a date", review.filter((i) => i.type === "reminder")] as const, ["Suggested", review.filter((i) => i.type !== "reminder")] as const].map(([title, list]) => list.length > 0 && (
-        <section className="section" key={title}>
-          <h2>{title}</h2>
+        <section className="section hint" key={title}>
+          <SectionHead title={title}>{list.length}</SectionHead>
           <div className="group">
             {list.map((i) => (
               <div className="item" key={i.id} data-testid="review-item">
@@ -204,8 +205,8 @@ export default function TodosPage() {
                   {i.said && <span className="small muted">“{i.said}”</span>}
                 </div>
                 {i.type === "reminder"
-                  ? <button className="btn small soft" onClick={() => setEditing(i)}>Set Date</button>
-                  : <button className="btn small soft" onClick={() => patch([i.id], { state: "active", needs_review: false })}>Add</button>}
+                  ? <button className="btn small secondary" onClick={() => setEditing(i)}>Set Date</button>
+                  : <button className="btn small secondary" onClick={() => patch([i.id], { state: "active", needs_review: false })}>Add</button>}
               </div>
             ))}
           </div>
@@ -222,7 +223,7 @@ export default function TodosPage() {
       ) : (
         <section className="section" data-testid="earlier">
           <h2>Done earlier</h2>
-          {earlier.list.length === 0 ? <p className="muted" style={{ padding: "0 16px" }}>None</p> : <div className="group">{earlier.list.map(row)}</div>}
+          {earlier.list.length === 0 ? <p className="muted">None</p> : <div className="group">{earlier.list.map(row)}</div>}
           {earlier.more && <button className="text-btn" onClick={() => void showEarlier()}>Show More</button>}
         </section>
       )}

@@ -52,7 +52,7 @@ export default function ItemEditor({ item, onClose, onSaved }: { item: Item; onC
           <input id="item-when" className="input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           {when && <button className="btn small secondary" onClick={() => setWhen("")}>Clear</button>}
         </div>
-        {problem && <div className="banner rec">{problem}</div>}
+        {problem && <div className="banner">{problem}</div>}
         <div className="row">
           <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="item-save">Save</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>

@@ -6,7 +6,8 @@ import { useApp } from "@/components/AppShell";
 import { dateLabel } from "@/components/ConversationMenu";
 import { api } from "@/lib/client/supabase";
 import { duration } from "@/lib/format";
-import { BackIcon, UpIcon } from "@/components/icons";
+import { UpIcon } from "@/components/icons";
+import { InnerTop } from "@/components/ScreenTop";
 import { MAX_MERGE, type AudioPiece, type PlanSegment } from "@/lib/merge";
 
 type Candidate = { id: string; title: string | null; started_at: string; duration_ms: number | null };
@@ -82,8 +83,7 @@ function Merge() {
   if (step === "pick") {
     return (
       <>
-        <div className="top"><button className="icon-btn glass" onClick={() => router.back()} aria-label="Back" data-testid="back"><BackIcon /></button></div>
-        <h1>Merge</h1>
+        <InnerTop back={() => router.back()} title="Merge" />
         {baseRow && (
           <section className="card" style={{ gap: 2 }}>
             <b>{nameOf(baseRow)}</b>
@@ -92,7 +92,7 @@ function Merge() {
         )}
         <section className="section">
           <h2>{baseRow ? "With" : "Conversations"}</h2>
-          {others.length === 0 && <p className="muted" style={{ padding: "0 16px" }}>No other conversations</p>}
+          {others.length === 0 && <p className="muted">No other conversations</p>}
           {others.length > 0 && <div className="group">{others.map((c) => {
             const on = picked.includes(c.id);
             return (
@@ -106,7 +106,7 @@ function Merge() {
             );
           })}</div>}
         </section>
-        {problem && <div className="banner rec">{problem}</div>}
+        {problem && <div className="banner">{problem}</div>}
         <button className="btn" disabled={picked.length < 2 || busy} onClick={() => { setOrder(undefined); setSpeakers({}); void load({ speakers: {} }); }} data-testid="merge-preview">
           {busy ? "Comparing…" : "Next"}
         </button>
@@ -140,8 +140,7 @@ function Merge() {
 
   return (
     <>
-      <div className="top"><button className="icon-btn glass" onClick={() => setStep("pick")} aria-label="Back" data-testid="back"><BackIcon /></button></div>
-      <h1>Merge {segs.length}</h1>
+      <InnerTop back={() => setStep("pick")} title={`Merge ${segs.length}`} />
       <p className="small muted" data-testid="merge-summary">
         {duration(plan!.duration_ms / 1000)} · {plan!.lines} lines · {plan!.speakers} speaker{plan!.speakers === 1 ? "" : "s"}
       </p>
@@ -158,8 +157,8 @@ function Merge() {
                 <div className="small muted">{dateLabel(s.started_at)}{s.duration_ms ? ` · ${length(s.duration_ms)}` : ""}</div>
               </div>
               <span className="row">
-                <button className="icon-btn" style={{ border: 0, background: "var(--surface-2)" }} disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${nameOf(s)} up`}><UpIcon /></button>
-                <button className="icon-btn" style={{ border: 0, background: "var(--surface-2)", transform: "scaleY(-1)" }} disabled={busy || i === segs.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${nameOf(s)} down`}><UpIcon /></button>
+                <button className="icon-btn" style={{ background: "var(--panel)" }} disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${nameOf(s)} up`}><UpIcon /></button>
+                <button className="icon-btn" style={{ background: "var(--panel)", transform: "scaleY(-1)" }} disabled={busy || i === segs.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${nameOf(s)} down`}><UpIcon /></button>
               </span>
             </div>
             {i > 0 && <div className={`small ${s.seam.kind === "overlap" ? "" : "muted"}`} data-testid="merge-seam">{seamLine(s)}</div>}
@@ -190,8 +189,8 @@ function Merge() {
         );
       })}
 
-      {!plan!.databaseReady && <div className="banner rec" data-testid="merge-db">The database needs its update before conversations can be merged</div>}
-      {problem && <div className="banner rec">{problem}</div>}
+      {!plan!.databaseReady && <div className="banner" data-testid="merge-db">The database needs its update before conversations can be merged</div>}
+      {problem && <div className="banner">{problem}</div>}
       <button className="btn" disabled={busy || !plan!.databaseReady} onClick={commit} data-testid="merge-commit">{busy ? "Merging…" : "Merge"}</button>
     </>
   );

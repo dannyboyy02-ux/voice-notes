@@ -153,7 +153,7 @@ export function PlayerBar({ player, totalMs }: { player: PlayerApi; totalMs: num
   if (player.missing) return null;
   const at = Math.min(player.ms, totalMs);
   return (
-    <div className="player glass" role="group" aria-label="Audio" data-testid="player">
+    <div className="player raised" role="group" aria-label="Audio" data-testid="player">
       <button className="play" onClick={player.toggle} disabled={!player.ready} aria-label={player.playing ? "Pause" : "Play"} data-testid="player-toggle">{player.playing ? <PauseIcon size={20} /> : <PlayIcon />}</button>
       <button onClick={() => player.skip(-15_000)} disabled={!player.ready} aria-label="Back 15 seconds"><Back15Icon /></button>
       <div className="player-middle">

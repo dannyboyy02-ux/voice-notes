@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
-import { BackIcon, ChevronIcon } from "@/components/icons";
+import { ChevronIcon } from "@/components/icons";
+import { InnerTop } from "@/components/ScreenTop";
 import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
 import { inIPhoneApp } from "@/lib/client/standalone";
 import { api } from "@/lib/client/supabase";
@@ -71,14 +72,13 @@ export default function AboutPage() {
 
   return (
     <>
-      <div className="top"><Link className="icon-btn glass" href="/settings" aria-label="Back to Settings" data-testid="back"><BackIcon /></Link></div>
-      <h1>About</h1>
+      <InnerTop back={{ href: "/settings", name: "Settings" }} title="About" />
       <Checks />
 
       <section className="card about" data-testid="about-recording">
         <h2>Recording</h2>
         <ul>
-          <li>Tap the blue microphone to start recording, from any screen. Pause and Finish are on the recording screen. The arrow at its top puts it away while recording carries on, as a strip above the tabs.</li>
+          <li>Tap the microphone in the middle to start recording, from any screen. Pause and Finish are on the recording screen. The arrow at its top puts it away while recording carries on, as a strip above the tabs. The microphone turns red meanwhile, and leads back to it.</li>
           <li>Audio is saved on this phone every few seconds, so nothing is lost if the app closes. It uploads when you stop.</li>
           {inIPhoneApp() ? (
             <li><b>You can lock the phone while recording.</b> The lock screen shows it, with Pause, Resume and Finish. After a phone call the same recording carries on.</li>

@@ -309,7 +309,7 @@ export default function PhoneCheck() {
 
   return (
     <main className="page">
-      <div className="spread">
+      <div className="top">
         <h1>Phone check</h1>
         <Link className="btn small secondary" href="/about" data-testid="back">Back</Link>
       </div>

@@ -1,21 +1,23 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
 import AddConversations from "@/components/AddConversations";
 import { useApp } from "@/components/AppShell";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
-import { BackIcon, ImportIcon, MoreIcon, SearchIcon } from "@/components/icons";
+import { ImportIcon, MoreIcon, SearchIcon } from "@/components/icons";
 import ImportButton from "@/components/ImportButton";
 import { useRecorder } from "@/components/RecorderProvider";
+import { InnerTop } from "@/components/ScreenTop";
 import SearchScreen from "@/components/SearchScreen";
 import { useEscape } from "@/lib/client/use-escape";
 import type { Folder } from "@/lib/types";
 
 /** The address of the notes that are in no folder: /folders/none. It has no name to change and nothing to add or delete. */
 const NONE = "none";
+/** The most conversations a folder lists. */
+const MOST = 200;
 
 /**
  * One folder. Along the top: back, the folder's name, then search (this folder only), import (the file
@@ -40,7 +42,7 @@ export default function FolderPage() {
     if (trash) q = q.is("deleted_at", null);
     const [f, r] = await Promise.all([
       unfiled ? { data: { id: NONE, name: "Not in a folder", created_at: "" } } : db.from("folders").select("id, name, created_at").eq("id", id).maybeSingle(),
-      q.order("started_at", { ascending: false }).limit(200),
+      q.order("started_at", { ascending: false }).limit(MOST),
     ]);
     setFolder((f.data as Folder) ?? null);
     setRows((r.data as unknown as ConversationRow[]) ?? []);
@@ -56,9 +58,9 @@ export default function FolderPage() {
   const busy = rows.some((r) => r.status !== "ready" && r.status !== "failed");
   useLive(load, busy ? 3000 : null);
 
-  const back = <Link className="icon-btn glass" href="/folders" aria-label="Back to folders" data-testid="back"><BackIcon /></Link>;
-  if (folder === undefined) return <div className="top">{back}</div>;
-  if (folder === null) return <><div className="top">{back}</div><p className="muted">This folder was not found</p></>;
+  const back = { href: "/folders", name: "folders" };
+  if (folder === undefined) return <InnerTop back={back} />;
+  if (folder === null) return <><InnerTop back={back} /><p className="muted">This folder was not found</p></>;
 
   const rename = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,16 +81,12 @@ export default function FolderPage() {
 
   return (
     <>
-      <div className="top">
-        {back}
-        <div className="top-buttons">
-          <button className="icon-btn glass" onClick={() => setPanel("search")} aria-label="Search this folder" data-testid="search-button"><SearchIcon /></button>
+      <InnerTop back={back} title={folder.name}>
+          <button className="icon-btn" onClick={() => setPanel("search")} aria-label="Search this folder" data-testid="search-button"><SearchIcon /></button>
           {!unfiled && <ImportButton folderId={folder.id} onMessage={(text) => notify(text)}><ImportIcon /></ImportButton>}
-          {!unfiled && <button className="icon-btn glass" onClick={() => setPanel("menu")} aria-label="Folder options" aria-haspopup="dialog" data-testid="folder-options"><MoreIcon /></button>}
-        </div>
-      </div>
-      {renaming === null && <h1 className="note-title" data-testid="folder-name">{folder.name}</h1>}
-      {problem && <div className="banner rec">{problem}</div>}
+          {!unfiled && <button className="icon-btn" onClick={() => setPanel("menu")} aria-label="Folder options" aria-haspopup="dialog" data-testid="folder-options"><MoreIcon /></button>}
+      </InnerTop>
+      {problem && <div className="banner">{problem}</div>}
       {renaming !== null && (
         <form className="row" onSubmit={rename}>
           <input className="input" maxLength={60} value={renaming} onChange={(e) => setRenaming(e.target.value)} aria-label="Folder name" autoFocus />
@@ -98,7 +96,7 @@ export default function FolderPage() {
       )}
       {rows.length === 0
         ? (unfiled ? <p className="muted">None</p> : <button className="btn secondary" onClick={() => setPanel("add")}>Add Conversations</button>)
-        : <ConversationList rows={rows} showFolder={false} onChanged={load} />}
+        : <ConversationList rows={rows} showFolder={false} partial={rows.length >= MOST} onChanged={load} />}
 
       {panel === "menu" && (
         <div className="sheet-back" onClick={() => setPanel(null)}>

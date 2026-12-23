@@ -89,13 +89,16 @@ export default function SettingsPage() {
     <>
       <div className="top"><h1>Settings</h1><Link className="btn" href="/notes" data-testid="done">Done</Link></div>
 
-      <section className="group" data-testid="usage">
-        <div className="line" style={{ minHeight: 76 }}>
+      <section className="section" data-testid="usage">
+        <h2>Profile</h2>
+        <div className="group">
+        <div className="line" style={{ minHeight: 72 }}>
           <div className="avatar big" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</div>
           <span>
             <b data-testid="account-email">{email || "Signed in"}</b><br />
-            <span className="small muted">{usage ? `${usage.count} recording${usage.count === 1 ? "" : "s"} this month${usage.count ? ` · ${duration(usage.seconds)}` : ""}` : "\u00a0"}</span>
+            <span className="small muted" style={{ fontWeight: 400 }}>{usage ? `${usage.count} recording${usage.count === 1 ? "" : "s"} this month${usage.count ? ` · ${duration(usage.seconds)}` : ""}` : "\u00a0"}</span>
           </span>
+        </div>
         </div>
       </section>
 
@@ -134,7 +137,7 @@ export default function SettingsPage() {
         <Link className="line" href="/trash" data-testid="trash-link"><TrashIcon /><span>Trash</span><span className="value">{inTrash || ""}<ChevronIcon /></span></Link>
         <Link className="line" href="/about" data-testid="about-link"><InfoIcon /><span>About</span><span className="value"><ChevronIcon /></span></Link>
       </section>
-      <button className="btn secondary" style={{ color: "var(--rec)", background: "var(--surface)" }} onClick={async () => { await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
+      <button className="btn secondary" onClick={async () => { await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
     </>
   );
 }
