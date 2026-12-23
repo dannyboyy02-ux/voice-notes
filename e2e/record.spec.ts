@@ -647,12 +647,14 @@ const seconds = async (page: Page) => ((await page.getByTestId("timer").textCont
 test("locking the phone with the microphone cut off: the same recording carries on afterwards and says what was missed", async ({ page }) => {
   const mock = await mockBackend(page);
   await lockablePhone(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { get: () => true })); // opened from its Home Screen icon
   await signIn(page);
   await page.getByTestId("record-button").click();
   await page.waitForTimeout(6000);
   await phone(page, "hide", true);
   await phone(page, "mute", true);
   await expect(page.getByTestId("bar-timer")).toContainText("Microphone off");
+  await expect(page.getByText("To record with the phone locked, use Voice Notes in Safari")).toBeVisible();
   const before = await seconds(page);
   await page.waitForTimeout(12_000); // well past the 4 seconds that used to end the recording
   expect(await seconds(page)).toBe(before);
@@ -683,6 +685,7 @@ test("locking a phone that keeps the microphone on: nothing is missed, and the h
   await expect(page.getByTestId("rec-message")).toContainText("Recording carried on while you were away (0:12)", { timeout: 10_000 });
   expect(await seconds(page)).toBeGreaterThanOrEqual(23);
   await expect(page.getByText("Recording carries on when this phone is locked")).toBeVisible();
+  await expect(page.getByText("in Safari")).toHaveCount(0);
   await page.getByTestId("stop-button").click();
 });
 

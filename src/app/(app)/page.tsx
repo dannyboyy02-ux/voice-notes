@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
+import { isHomeScreenApp } from "@/lib/client/standalone";
 import { useApp } from "@/components/AppShell";
 import { useRecorder } from "@/components/RecorderProvider";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
@@ -13,8 +14,15 @@ import { deleteSession, patchSession, type LocalSession } from "@/lib/recorder/s
 const AWAY_HINT = {
   kept: "Recording carries on when this phone is locked or another app is open.",
   lost: "Locking this phone turns the microphone off. The recording waits until you come back.",
+  // Seen on the owner's iPhone: the same recording that is cut off here carries on when the app runs in Safari.
+  homeScreen: "Keep this screen open while you record. To record with the phone locked, use Voice Notes in Safari (see Settings > About).",
   unknown: "You can lock the phone. If iPhone turns the microphone off, the recording waits until you come back.",
 };
+
+function awayHint(): string {
+  const result = readAwayResult();
+  return AWAY_HINT[result !== "kept" && isHomeScreenApp() ? "homeScreen" : result ?? "unknown"];
+}
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
@@ -82,7 +90,7 @@ export default function RecordPage() {
               {paused
                 ? "Paused. Tap the microphone to carry on, or the red square to finish."
                 // Read each time it is shown: the answer is measured on this phone, and an iPhone update can change it.
-                : AWAY_HINT[readAwayResult() ?? "unknown"]}
+                : awayHint()}
               {!paused && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
             </p>
             {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}

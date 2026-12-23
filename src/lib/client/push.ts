@@ -1,4 +1,5 @@
 "use client";
+import { isHomeScreenApp } from "./standalone";
 import { getConfig, getSupabase } from "./supabase";
 
 /** "checking" is the state before the first look has finished: nothing is known yet, so nothing is claimed. */
@@ -31,8 +32,7 @@ export async function checkPush(): Promise<PushState | null> {
   const reg = await registerServiceWorker();
   if (!reg || !("PushManager" in window) || !("Notification" in window)) {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-    const standalone = window.matchMedia("(display-mode: standalone)").matches;
-    return ios && !standalone ? "needs-install" : "unsupported";
+    return ios && !isHomeScreenApp() ? "needs-install" : "unsupported";
   }
   if (Notification.permission === "denied") return "denied";
   if (Notification.permission !== "granted") return "off";
