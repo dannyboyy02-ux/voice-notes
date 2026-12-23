@@ -73,6 +73,16 @@ export class LockBand {
     this.place(position);
   }
 
+  /** Recording is over but not sent yet. The loop plays on, because iPhone stops a Safari tab that is out of sight and silent. */
+  saving(): void {
+    if (!this.audio || this.shown === "Saving") return;
+    this.shown = "Saving";
+    navigator.mediaSession.metadata = new MediaMetadata({ title: "Saving", artist: "Voice Notes", artwork: [{ src: "/icons/icon-512.png?v=3", sizes: "512x512", type: "image/png" }] });
+    this.on("play", null);
+    this.on("pause", null);
+    if (this.audio.paused) this.play();
+  }
+
   end(): void {
     if (!this.audio) return;
     this.audio.pause();

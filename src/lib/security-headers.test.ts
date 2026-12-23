@@ -4,7 +4,7 @@ import { contentSecurityPolicy, securityHeaders, supabaseOrigin } from "./securi
 describe("security headers", () => {
   it("allows only this site and the Supabase project to be contacted", () => {
     const csp = contentSecurityPolicy("https://abc.supabase.co");
-    expect(csp).toContain("connect-src 'self' https://abc.supabase.co");
+    expect(csp).toContain("connect-src 'self' https://abc.supabase.co wss://abc.supabase.co;");
     expect(csp).toContain("media-src 'self' blob: https://abc.supabase.co");
     expect(csp).toContain("default-src 'self'");
   });

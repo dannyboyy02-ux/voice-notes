@@ -28,7 +28,7 @@ function awayHint(): string {
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
-  const { view, recording, paused, engaged, elsewhere, error, notice, start, safariFailed, handed, startHere, local, progress, upload, refreshLocal, changed } = useRecorder();
+  const { view, recording, paused, engaged, elsewhere, error, notice, start, safariFailed, handed, shared, startHere, local, progress, upload, refreshLocal, changed } = useRecorder();
   const recorded = useRecordedMs();
   const [recent, setRecent] = useState<ConversationRow[]>([]);
 
@@ -105,8 +105,10 @@ export default function RecordPage() {
               {paused
                 ? "Paused. Tap the microphone to carry on, or the red square to finish."
                 // Read each time it is shown: the answer is measured on this phone, and an iPhone update can change it.
-                : awayHint()}
-              {!paused && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
+                : shared === "app" ? "Recording in Safari. You can lock the phone or use other apps."
+                  : shared === "safari" ? "You can go back to the Voice Notes app now, or lock the phone. Leave this tab open."
+                    : awayHint()}
+              {!paused && !shared && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
             </p>
             {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}
           </>

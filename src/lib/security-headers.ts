@@ -25,7 +25,8 @@ export function contentSecurityPolicy(supabase: string): string {
     "font-src 'self' data:",
     // Recordings play from the phone's own storage (blob:) or from a signed Supabase link.
     `media-src 'self' blob: ${supabase}`,
-    `connect-src 'self' ${supabase}`,
+    // The second address is the same project's live channel, over which the Home Screen app follows a recording in Safari.
+    `connect-src 'self' ${supabase} ${supabase.replace(/^http/, "ws")}`,
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",

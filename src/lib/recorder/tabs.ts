@@ -38,16 +38,23 @@ export async function whileUploading(id: string, work: () => Promise<void>): Pro
   await manager.request(`voice-notes-upload-${id}`, work);
 }
 
-/** Asks the tab that is recording to finish and save. */
-export function askToFinish(): void {
+function tellTabs(message: unknown): void {
   if (typeof BroadcastChannel === "undefined") return;
   const channel = new BroadcastChannel(CHANNEL);
-  channel.postMessage(FINISH);
+  channel.postMessage(message);
   channel.close();
 }
-export function onAskedToFinish(finish: () => void): () => void {
+/** Asks the tab that is recording to finish and save. */
+export const askToFinish = () => tellTabs(FINISH);
+/** Passes on the link to the Home Screen app, when this tab was opened for a recording that another one is already making. */
+export const passLink = (id: string) => tellTabs({ link: id });
+
+export function onTabMessage(finish: () => void, linked: (id: string) => void): () => void {
   if (typeof BroadcastChannel === "undefined") return () => {};
   const channel = new BroadcastChannel(CHANNEL);
-  channel.onmessage = (e) => { if (e.data === FINISH) finish(); };
+  channel.onmessage = (e: MessageEvent<unknown>) => {
+    if (e.data === FINISH) finish();
+    else if (typeof (e.data as { link?: unknown })?.link === "string") linked((e.data as { link: string }).link);
+  };
   return () => channel.close();
 }
