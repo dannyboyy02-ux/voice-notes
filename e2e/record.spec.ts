@@ -719,51 +719,59 @@ test("pausing while the phone holds the microphone stays paused when it is back"
   await page.getByTestId("stop-button").click();
 });
 
-test("the pocket screen ignores taps; touch and hold pauses, resumes, unlocks and stops", async ({ page }) => {
+test("the phone's own lock-screen band shows the recording, and its buttons pause and resume it", async ({ page }) => {
   const mock = await mockBackend(page);
+  await lockablePhone(page);
+  // Keeps what the app hands to the phone: the band's buttons, and the sound that earns it the band.
+  await page.addInitScript(() => {
+    const w = window as unknown as { buttons: Record<string, unknown>; loop: HTMLMediaElement | null };
+    w.buttons = {};
+    w.loop = null;
+    const real = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+    navigator.mediaSession.setActionHandler = (a, h) => { w.buttons[a] = h; real(a, h); };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { if (this.loop) w.loop = this; return play.call(this); };
+  });
+  type W = { buttons: Record<string, (() => void) | null>; loop: HTMLMediaElement | null };
+  const press = (a: "play" | "pause") => page.evaluate((x) => (window as unknown as W).buttons[x]!(), a);
+  const band = () => page.evaluate(() => {
+    const w = window as unknown as W;
+    return { title: navigator.mediaSession.metadata?.title ?? null, playing: !!w.loop && !w.loop.paused, buttons: !!w.buttons.play && !!w.buttons.pause };
+  });
   await signIn(page);
   await page.getByTestId("record-button").click();
+  await expect.poll(band).toEqual({ title: "Recording", playing: true, buttons: true });
   await page.waitForTimeout(3000);
-  await page.getByTestId("pocket-open").click();
-  const pocket = page.getByTestId("pocket");
-  const hold = (id: string) => page.getByTestId(id).click({ delay: 1200 });
-  await expect(pocket).toBeVisible();
-  if (process.env.SHOT) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOT}/pocket.png` }); }
 
-  // Quick taps on every button, and where the app's own controls are underneath, all do nothing.
-  for (const id of ["pocket-pause", "pocket-leave", "pocket-stop"]) await page.getByTestId(id).click();
-  await expect(page.getByTestId("pocket-message")).toHaveText("Touch and hold to use a button.");
-  await page.mouse.click(195, 790);
-  await page.waitForTimeout(1500);
-  await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
+  // Locked: Pause and Play on the band work the recorder itself.
+  await phone(page, "hide", true);
+  await press("pause");
+  await expect.poll(band).toEqual({ title: "Paused", playing: false, buttons: true });
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  const at = await seconds(page);
+  await page.waitForTimeout(2000);
+  expect(await seconds(page)).toBe(at);
+  await press("play");
+  await expect.poll(band).toEqual({ title: "Recording", playing: true, buttons: true });
+  await expect.poll(() => seconds(page)).toBeGreaterThan(at);
 
-  await hold("pocket-pause");
-  await expect(page.getByTestId("pocket-state")).toHaveText("Paused");
-  const at = await page.getByTestId("pocket-timer").textContent();
-  await page.waitForTimeout(1500);
-  await expect(page.getByTestId("pocket-timer")).toHaveText(at!);
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/pocket-paused.png` });
-  await hold("pocket-pause");
-  await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
+  // The phone cuts the microphone off: the band says so, and Play does not pretend otherwise.
+  await phone(page, "mute", true);
+  await expect.poll(band).toEqual({ title: "Microphone off", playing: false, buttons: true });
+  await press("play");
+  await page.waitForTimeout(300);
+  expect((await band()).title).toBe("Microphone off");
+  await phone(page, "hide", false);
+  await phone(page, "mute", false);
+  await expect.poll(band).toEqual({ title: "Recording", playing: true, buttons: true });
 
-  // Left alone it dims, as Always-On does, and a touch brightens it.
-  await expect(pocket).toHaveClass(/is-dim/, { timeout: 15_000 });
-  if (process.env.SHOT) { await page.waitForTimeout(1700); await page.screenshot({ path: `${process.env.SHOT}/pocket-dim.png` }); }
-  await page.mouse.click(195, 400);
-  await expect(pocket).not.toHaveClass(/is-dim/);
-
-  // Unlock returns to the app with the recording still going, and the screen can be opened again.
-  await hold("pocket-leave");
-  await expect(pocket).toHaveCount(0);
+  // Something else on the phone stops the loop: the recording is untouched, and the band comes back.
+  await page.evaluate(() => (window as unknown as W).loop!.pause());
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
-  await page.getByTestId("pocket-open").click();
+  await expect.poll(async () => (await band()).playing, { timeout: 10_000 }).toBe(true);
 
-  // Stop saves and uploads, and the black screen stays up until it is unlocked.
-  await hold("pocket-stop");
-  await expect(page.getByTestId("pocket-state")).toHaveText("Recording ended");
-  await expect.poll(() => mock.rows.length, { timeout: 20_000 }).toBe(1);
-  await expect(page.getByTestId("pocket-stop")).toHaveCount(0);
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/pocket-ended.png` });
-  await hold("pocket-leave");
+  await page.getByTestId("stop-button").click();
+  await expect.poll(band).toEqual({ title: null, playing: false, buttons: false });
   await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  expect(mock.rows).toHaveLength(1);
 });

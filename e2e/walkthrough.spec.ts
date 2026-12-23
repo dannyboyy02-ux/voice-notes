@@ -947,12 +947,14 @@ test("the lock screen's player controls drive the app's player, and a recording 
   await expect(toggle).toHaveAttribute("aria-label", "Pause");
   expect(await at()).toBeGreaterThanOrEqual(30);
 
-  // Recording takes over: the lock screen's player goes, and nothing can be played into the microphone.
+  // Recording takes over: the lock screen shows the recording instead of the player, and nothing can be played into the microphone.
   await page.getByTestId("record-button").click();
   await expect(page.getByTestId("bar-timer")).toBeVisible();
-  await expect.poll(lock).toEqual({ title: null, state: "none", play: false });
+  await expect.poll(lock).toEqual({ title: "Recording", state: "none", play: true });
   await page.getByRole("link").filter({ hasText: "Call with Sam about the dock" }).first().click();
   await page.getByTestId("tab-transcript").click();
   await expect(toggle).toBeDisabled();
+  expect((await lock()).title).toBe("Recording"); // opening a conversation does not take the band away
   await page.getByTestId("stop-button").click();
+  await expect.poll(lock).toEqual({ title: null, state: "none", play: false });
 });
