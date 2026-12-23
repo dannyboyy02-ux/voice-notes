@@ -8,7 +8,7 @@ import { audioKind, importProblem, importStartedAt } from "@/lib/import";
 import { deleteSession, getSession, listSessions, putChunk, putSession, type LocalSession } from "@/lib/recorder/store";
 import { holdRecordingLock, onAskedToFinish, recordingElsewhere, whileUploading } from "@/lib/recorder/tabs";
 import { uploadSession } from "@/lib/recorder/upload";
-import { openSafari, recordsInSafari } from "@/lib/client/safari";
+import { askedToRecord, openSafari, recordsInSafari } from "@/lib/client/safari";
 import { useLive } from "@/lib/client/use-live";
 
 type RecorderApi = {
@@ -25,6 +25,8 @@ type RecorderApi = {
   start: () => Promise<void>;
   /** True when recording was handed to Safari and Safari did not open. */
   safariFailed: boolean;
+  /** Opened by the Home Screen app to record: starting by itself, or in need of a tap after all. */
+  handed: "no" | "starting" | "tap";
   /** Records in this window from now on, without going to Safari. */
   startHere: () => Promise<void>;
   pause: () => void;
@@ -84,6 +86,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const [elsewhere, setElsewhere] = useState<boolean | null>(null);
   const elsewhereNow = useRef(false);
   const [safariFailed, setSafariFailed] = useState(false);
+  const [handed, setHanded] = useState<"no" | "starting" | "tap">("no");
   const stayHere = useRef(false);
   const safariCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -169,13 +172,14 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     return () => { document.removeEventListener("visibilitychange", onHide); clearTimeout(safariCheck.current); };
   }, []);
 
-  const start = useCallback(async () => {
+  /** Answers whether a recording is now running. */
+  const begin = useCallback(async (): Promise<boolean> => {
     // One recorder at a time: a tap while the last recording is still saving is ignored.
-    if (recorder.current) return;
+    if (recorder.current) return false;
     // iPhone gives the microphone to one tab at a time, so starting here would cut the other recording off.
     if (elsewhereNow.current) {
       setNotice("Another tab is already recording. Finish that one first.");
-      return;
+      return false;
     }
     setError("");
     setNotice("");
@@ -184,7 +188,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       openSafari();
       clearTimeout(safariCheck.current);
       safariCheck.current = setTimeout(() => setSafariFailed(true), 3000);
-      return;
+      return false;
     }
     setEngaged(true);
     const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
@@ -233,6 +237,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     recorder.current = r;
     try {
       await r.start();
+      return true;
     } catch (e) {
       lockBand.end();
       letGo();
@@ -240,8 +245,30 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       setEngaged(false);
       const name = (e as Error).name;
       setError(name === "NotAllowedError" ? "Microphone access was refused. Allow it in Settings > Voice Notes." : `Could not start: ${(e as Error).message}`);
+      return false;
     }
   }, [userId, refreshLocal, upload]);
+  const start = useCallback(async () => { setHanded("no"); await begin(); }, [begin]);
+
+  // Safari opened by the Home Screen app: the tap on the microphone was made there, so start at once.
+  useEffect(() => {
+    if (!askedToRecord(window.location.search, Date.now()) || recordsInSafari()) return;
+    const go = async () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", go);
+      // Used once: reloading this tab must never start another recording.
+      window.history.replaceState(null, "", window.location.pathname);
+      await refreshLocal(); // is another tab already recording?
+      if (elsewhereNow.current) return;
+      setHanded("starting");
+      const running = await begin();
+      if (!running) setError("");
+      setHanded(running ? "no" : "tap");
+    };
+    document.addEventListener("visibilitychange", go);
+    void go();
+    return () => document.removeEventListener("visibilitychange", go);
+  }, [begin, refreshLocal]);
 
   const startHere = useCallback(async () => { stayHere.current = true; await start(); }, [start]);
 
@@ -253,7 +280,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const active = view?.recording ?? false;
 
   return (
-    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, elsewhere, error, notice, start, safariFailed, startHere, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
+    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, elsewhere, error, notice, start, safariFailed, handed, startHere, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
       {children}
     </Ctx.Provider>
   );

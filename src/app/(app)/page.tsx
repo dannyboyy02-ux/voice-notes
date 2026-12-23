@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
 import { isHomeScreenApp } from "@/lib/client/standalone";
 import { useApp } from "@/components/AppShell";
@@ -21,10 +21,6 @@ const AWAY_HINT = {
   unknown: "You can lock the phone. If iPhone turns the microphone off, the recording waits until you come back.",
 };
 
-/** Safari was opened by the Home Screen app, to record (see lib/client/safari.ts). */
-const openedToRecord = () => new URLSearchParams(window.location.search).has("record");
-const noChanges = () => () => {};
-
 function awayHint(): string {
   const result = readAwayResult();
   return AWAY_HINT[result !== "kept" && isHomeScreenApp() ? "homeScreen" : result ?? "unknown"];
@@ -32,9 +28,8 @@ function awayHint(): string {
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
-  const { view, recording, paused, engaged, elsewhere, error, notice, start, safariFailed, startHere, local, progress, upload, refreshLocal, changed } = useRecorder();
+  const { view, recording, paused, engaged, elsewhere, error, notice, start, safariFailed, handed, startHere, local, progress, upload, refreshLocal, changed } = useRecorder();
   const recorded = useRecordedMs();
-  const fromApp = useSyncExternalStore(noChanges, openedToRecord, () => false);
   const [recent, setRecent] = useState<ConversationRow[]>([]);
 
   const refresh = useCallback(async () => {
@@ -116,8 +111,10 @@ export default function RecordPage() {
             {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}
           </>
         ) : null}
-        {fromApp && !engaged && !elsewhere && (
-          <p className="small muted" style={{ textAlign: "center" }} data-testid="safari-ready">Tap the microphone to start. Then you can lock the phone.</p>
+        {handed !== "no" && !recording && (
+          <p className="small muted" style={{ textAlign: "center" }} data-testid="safari-ready">
+            {handed === "starting" ? "Starting. If Safari asks for the microphone, tap Allow." : "Tap the microphone to start. Then you can lock the phone."}
+          </p>
         )}
         {error && <div className="banner rec">{error}</div>}
         {notice && !recording && <div className="banner" data-testid="rec-notice">{notice}</div>}

@@ -273,7 +273,9 @@ test("the Home Screen app on an iPhone hands recording to Safari, and can record
   });
   await signIn(page);
   await page.getByTestId("record-button").click();
-  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(["x-safari-http://localhost:3100/?record"]);
+  const opened = await page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^x-safari-http:\/\/localhost:3100\/\?record=\d{13}$/);
   await expect(page.getByTestId("bar-timer")).toHaveCount(0); // nothing is recorded in this window
 
   await expect(page.getByTestId("safari-failed")).toBeVisible({ timeout: 5000 });
@@ -282,11 +284,50 @@ test("the Home Screen app on an iPhone hands recording to Safari, and can record
   await expect(page.getByTestId("safari-failed")).toHaveCount(0);
 });
 
-test("Safari opened to record says what to do, and one tap starts", async ({ page }) => {
+test("Safari opened by the Home Screen app starts recording by itself, once, with the lock-screen band", async ({ page }) => {
   await mockBackend(page);
   await signIn(page);
   await expect(page.getByTestId("record-button")).toBeVisible();
-  await page.goto("/?record");
+  // As in Safari: without a tap, a sound file may not play, but a live stream may while the microphone is on.
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (!this.srcObject) return Promise.reject(new DOMException("no tap", "NotAllowedError"));
+      (window as unknown as { live: HTMLMediaElement }).live = this;
+      return play.call(this);
+    };
+  });
+  await page.goto(`/?record=${Date.now()}`);
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
+  await expect(page.getByTestId("safari-ready")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => {
+    const live = (window as unknown as { live?: HTMLMediaElement }).live;
+    return [!!live && !live.paused, navigator.mediaSession.metadata?.title ?? null];
+  }), { timeout: 15_000 }).toEqual([true, "Recording"]);
+
+  // The tab is reloaded: the recording it cut off is offered back, and no new one starts.
+  expect(new URL(page.url()).search).toBe("");
+  await page.reload();
+  await expect(page.getByTestId("recover")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("bar-timer")).toHaveCount(0);
+});
+
+test("Safari opened by the Home Screen app asks for a tap when it may not start by itself, and leaves an old address alone", async ({ page }) => {
+  await mockBackend(page);
+  await signIn(page);
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  await page.goto(`/?record=${Date.now() - 120_000}`);
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("bar-timer")).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    let first = true;
+    navigator.mediaDevices.getUserMedia = (c) => { if (first) { first = false; return Promise.reject(new DOMException("refused", "NotAllowedError")); } return real(c); };
+  });
+  await page.goto(`/?record=${Date.now()}`);
   await expect(page.getByTestId("safari-ready")).toContainText("Tap the microphone to start");
   await page.getByTestId("record-button").click();
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
