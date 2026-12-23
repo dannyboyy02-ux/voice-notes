@@ -18,6 +18,13 @@
 			remoteGlobalIDString = A1B2C3D4E5F6000000000023;
 			remoteInfo = Band;
 		};
+		A1B2C3D4E5F6000000000030 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1B2C3D4E5F600000000000B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B2C3D4E5F6000000000007;
+			remoteInfo = VoiceNotes;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -39,6 +46,7 @@
 		A1B2C3D4E5F6000000000025 /* Band-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Band-Info.plist"; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000001 /* VoiceNotes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoiceNotes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F6000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LockScreenTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -55,6 +63,11 @@
 		A1B2C3D4E5F6000000000027 /* Band */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Band;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000032 /* LockScreenTest */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LockScreenTest;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -74,6 +87,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F6000000000033 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -83,6 +103,7 @@
 				A1B2C3D4E5F6000000000003 /* VoiceNotes */,
 				A1B2C3D4E5F6000000000026 /* Shared */,
 				A1B2C3D4E5F6000000000027 /* Band */,
+				A1B2C3D4E5F6000000000032 /* LockScreenTest */,
 				A1B2C3D4E5F6000000000025 /* Band-Info.plist */,
 				A1B2C3D4E5F6000000000002 /* Info.plist */,
 				A1B2C3D4E5F6000000000006 /* Products */,
@@ -94,6 +115,7 @@
 			children = (
 				A1B2C3D4E5F6000000000001 /* VoiceNotes.app */,
 				A1B2C3D4E5F6000000000021 /* Band.appex */,
+				A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -145,6 +167,27 @@
 			productReference = A1B2C3D4E5F6000000000021 /* Band.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A1B2C3D4E5F6000000000036 /* LockScreenTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F6000000000037 /* Build configuration list for PBXNativeTarget "LockScreenTest" */;
+			buildPhases = (
+				A1B2C3D4E5F6000000000035 /* Sources */,
+				A1B2C3D4E5F6000000000033 /* Frameworks */,
+				A1B2C3D4E5F6000000000034 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1B2C3D4E5F6000000000038 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F6000000000032 /* LockScreenTest */,
+			);
+			name = LockScreenTest;
+			productName = LockScreenTest;
+			productReference = A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -154,6 +197,11 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2600;
 				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					A1B2C3D4E5F6000000000036 = {
+						TestTargetID = A1B2C3D4E5F6000000000007;
+					};
+				};
 			};
 			buildConfigurationList = A1B2C3D4E5F600000000000C /* Build configuration list for PBXProject "VoiceNotes" */;
 			developmentRegion = en;
@@ -171,6 +219,7 @@
 			targets = (
 				A1B2C3D4E5F6000000000007 /* VoiceNotes */,
 				A1B2C3D4E5F6000000000023 /* Band */,
+				A1B2C3D4E5F6000000000036 /* LockScreenTest */,
 			);
 		};
 /* End PBXProject section */
@@ -184,6 +233,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A1B2C3D4E5F6000000000029 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000034 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -207,6 +263,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F6000000000035 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -214,6 +277,11 @@
 			isa = PBXTargetDependency;
 			target = A1B2C3D4E5F6000000000023 /* Band */;
 			targetProxy = A1B2C3D4E5F6000000000022 /* PBXContainerItemProxy */;
+		};
+		A1B2C3D4E5F6000000000038 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1B2C3D4E5F6000000000007 /* VoiceNotes */;
+			targetProxy = A1B2C3D4E5F6000000000030 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -325,6 +393,32 @@
 			};
 			name = Release;
 		};
+		A1B2C3D4E5F6000000000039 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.locktest";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = VoiceNotes;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F600000000003A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.locktest";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = VoiceNotes;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -351,6 +445,15 @@
 			buildConfigurations = (
 				A1B2C3D4E5F600000000002D /* Debug */,
 				A1B2C3D4E5F600000000002E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D4E5F6000000000037 /* Build configuration list for PBXNativeTarget "LockScreenTest" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F6000000000039 /* Debug */,
+				A1B2C3D4E5F600000000003A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

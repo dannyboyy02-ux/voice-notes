@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// Built only by .github/workflows/ios.yml, never into the app on a phone.
-/// Records while ios/selftest.sh sends the app out of sight, pauses, resumes and finishes there, and writes down
-/// every second what the recorder is doing. Then the web app's page collects the recording and measures it.
+/// Starts recording by itself and writes down every second what the recorder is doing, while LockScreenTest locks the
+/// phone and uses the buttons there. Then the web app's page collects the recording and measures it.
 @MainActor
 enum SelfTest {
     private static let log = URL.documentsDirectory.appending(path: "selftest.log")
@@ -27,16 +27,13 @@ enum SelfTest {
     private static func run() async {
         let recorder = VoiceRecorder.shared
         do { try await recorder.start(quietMs: 0) } catch { return write("start failed: \(error)") }
-        for second in 1...45 {
+        // Watched for as long as the test runs. The buttons on the lock screen do the rest.
+        for second in 1...240 {
             try? await Task.sleep(for: .seconds(1))
             let s = recorder.status
             let hidden = UIApplication.shared.applicationState != .active
             write("\(second) s \(hidden ? "hidden" : "in front") \(s.phase)\(s.held ? " held" : "") recorded \(Int(s.activeMs / 1000)) level \(s.level.map { String(format: "%.2f", $0) } ?? "none") bands \(VoiceRecorder.bands)")
-            if second == 25 { await recorder.pause() }
-            if second == 30 { await RecordingControls.resume() }
         }
-        await recorder.finish(.stopped)
-        write("finished: \(RecordingStore.all().map { "\($0.pieces) pieces, \($0.elapsed) s, \($0.parts)" })")
     }
 
     private static let script = """
@@ -54,7 +51,7 @@ enum SelfTest {
           }
           const blob = new Blob(pieces, { type: p.mimeType });
           const sound = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
-          say(`collected ${blob.size} of ${p.bytes} bytes, ${p.mimeType}, says ${p.durationMs} ms, plays ${Math.round(sound.duration * 1000)} ms, ends ${r.reason}`);
+          say(`${document.hidden ? 'out of sight' : 'in front'}, collected ${blob.size} of ${p.bytes} bytes, ${p.mimeType}, says ${p.durationMs} ms, plays ${Math.round(sound.duration * 1000)} ms, ends ${r.reason}`);
           await ask({ ask: 'taken', id: r.id });
         }
         say('left on the phone: ' + JSON.parse(await ask({ ask: 'finished' })).length);

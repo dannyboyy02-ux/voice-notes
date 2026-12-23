@@ -17,7 +17,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
-          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' build 2>&1 | tee /tmp/sim.log | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
+          xcodebuild build-for-testing -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
       - name: Build for a phone, unsigned
         run: |
           set -o pipefail
@@ -25,11 +25,19 @@ jobs:
       - name: Start a simulated iPhone
         timeout-minutes: 15
         run: |
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$DEVICE" -b
-      - name: Does it keep recording out of sight?
-        timeout-minutes: 12
-        run: bash ios/selftest.sh /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app /tmp/pictures
+      - name: Lock it while it records, and use the buttons there
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/pictures
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+      - name: Did it record the whole time?
+        if: always()
+        timeout-minutes: 3
+        run: bash ios/selftest.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
