@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { deleteRecording, restoreRecording } from "@/lib/client/recordings";
 import { exportFileName, shareText, transcriptText, type ExportHead, type ExportLine } from "@/lib/export";
-import { duration } from "@/lib/format";
+import { dateTime, duration } from "@/lib/format";
 import { statusLabel } from "@/lib/pipeline/steps";
 import type { Folder, Recording } from "@/lib/types";
 import { useEscape } from "@/lib/client/use-escape";
@@ -32,11 +32,10 @@ function saveBlob(blob: Blob, name: string) {
  * It rises from the foot of the screen. Opened by pressing and holding a row in a list (where it starts
  * with a card about the conversation), or from the three dots on the conversation's own screen.
  */
-export default function ConversationMenu({ row, peek = true, showFolder = true, onClose, onChanged, onDeleted }: {
+export default function ConversationMenu({ row, peek = true, onClose, onChanged, onDeleted }: {
   row: ConversationRow;
   /** The card saying what the conversation is. Left out on the conversation's own screen, which already says it. */
   peek?: boolean;
-  showFolder?: boolean;
   onClose: () => void;
   onChanged: () => void | Promise<void>;
   /** Called after the conversation is deleted, in place of onChanged, by a screen that must then leave. */
@@ -177,11 +176,10 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
         {peek ? (
           <div className="card peek" data-testid="peek">
             <b className="two-line">{title}{row.part > 1 ? ` (part ${row.part})` : ""}</b>
-            <span className="small muted">
-              {dateLabel(row.started_at)}
+            <span className="small muted one-line">
+              {dateTime(row.started_at)}
               {row.duration_ms ? ` · ${duration(row.duration_ms / 1000)}` : ""}
               {row.speakers ? ` · ${row.speakers} speaker${row.speakers === 1 ? "" : "s"}` : ""}
-              {showFolder && folderName(row.folder_id) ? ` · ${folderName(row.folder_id)}` : ""}
             </span>
             {row.summary ? (
               <p className="small peek-summary">{row.summary}</p>
@@ -199,12 +197,12 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
           <div className="group">
             <button className="line" disabled={busy} onClick={share}><span>Share summary</span></button>
             <button className="line" disabled={busy} onClick={copyTranscript}><span>Copy transcript</span></button>
-            <button className="line" disabled={busy} onClick={() => { setMessage(""); setView("move"); }}><span>Move to folder</span><span className="value">{folderName(row.folder_id)}<ChevronIcon /></span></button>
+            <button className="line" disabled={busy} onClick={() => { setMessage(""); setView("move"); }}><span>Move to folder</span><span className="value long"><span className="one-line">{folderName(row.folder_id)}</span><ChevronIcon /></span></button>
             <button className="line" disabled={busy || row.status !== "ready"} onClick={() => router.push(`/merge?with=${row.id}`)} data-testid="merge-with">
               <span>Merge</span><span className="value"><ChevronIcon /></span>
             </button>
             <button className="line" disabled={busy} onClick={exportTranscript}><span>Export transcript</span></button>
-            <button className="line" disabled={busy || !row.storage_path} onClick={exportAudio}><span>Export audio</span><span className="muted">{row.storage_path ? "" : row.merged_from ? "Merged" : "No longer kept"}</span></button>
+            <button className="line" disabled={busy || !row.storage_path} onClick={exportAudio}><span>Export audio</span><span className="value">{row.storage_path ? "" : row.merged_from ? "Merged" : "No longer kept"}</span></button>
             <button className="line danger" disabled={busy} onClick={remove}><span>{trash ? "Move to Trash" : "Delete"}</span></button>
           </div>
         ) : !folders ? (

@@ -12,7 +12,7 @@ import { ago } from "@/lib/format";
 
 /** How the server is doing and what this month has cost, by this app's own log, with a way to test notifications. */
 function Checks() {
-  const { db, push } = useApp();
+  const { db, push, notify } = useApp();
   const [seen, setSeen] = useState<{ at: string | null; stale: boolean } | null>(null);
   const [cost, setCost] = useState<number | null>(null);
   const [test, setTest] = useState("");
@@ -36,16 +36,18 @@ function Checks() {
   const testPush = async () => {
     setTest("Sending…");
     const res = await api<{ sent?: number; subscriptions?: number; errors?: string[]; error?: string }>("/api/push/test").catch(() => null);
-    setTest(!res ? "No connection" : res.status !== 200 ? `Failed: ${res.data.error ?? res.status}` : res.data.sent ? "Sent" : `Not sent (${res.data.subscriptions} phones${res.data.errors?.length ? `; ${res.data.errors[0]}` : ""})`);
+    if (res?.status === 200 && res.data.sent) return setTest("Sent");
+    setTest("Not sent");
+    notify(!res ? "No connection" : res.status !== 200 ? `The test failed: ${res.data.error ?? res.status}` : `Not sent to any of ${res.data.subscriptions} phones${res.data.errors?.length ? `: ${res.data.errors[0]}` : ""}`);
   };
 
   return (
     <section className="section">
       <h2>Status</h2>
       <div className="group">
-        <div className="line"><span>Server last checked in</span><span className={`pill ${seen?.stale ? "warn" : "ok"}`} data-testid="heartbeat">{seen ? ago(seen.at ?? undefined) : "…"}</span></div>
-        <div className="line"><span>Estimated cost this month</span><span className="value" data-testid="cost">{cost === null ? "…" : `$${cost.toFixed(2)}`}</span></div>
-        {push === "on" && <button className="line" onClick={() => void testPush()} data-testid="push-test"><span>Send a test notification</span><span className="value">{test}</span></button>}
+        <div className="line"><span>Server checked in</span><span className={`pill ${seen?.stale ? "warn" : "ok"}`} data-testid="heartbeat">{seen ? ago(seen.at ?? undefined) : "…"}</span></div>
+        <div className="line"><span>Cost this month</span><span className="value" data-testid="cost">{cost === null ? "…" : `$${cost.toFixed(2)}`}</span></div>
+        {push === "on" && <button className="line" onClick={() => void testPush()} data-testid="push-test"><span>Test notification</span><span className="value">{test}</span></button>}
         <Link className="line" href="/phone-check"><span>Phone check</span><span className="value"><ChevronIcon /></span></Link>
       </div>
     </section>
@@ -96,7 +98,7 @@ export default function AboutPage() {
       </section>
 
       <section className="card about" data-testid="about-conversations">
-        <h2>Conversations and folders</h2>
+        <h2>Notes and folders</h2>
         <ul>
           <li>Swipe a conversation left to delete it. Press and hold it for Share, Copy transcript, Move to folder, Merge, Export and Delete.</li>
           <li>Merge puts two or more finished conversations together as one, in the order they were recorded (you can change it). Where one recording ends and the next begins is marked in the transcript. If two recordings caught the same moments, such as the seam between part 1 and part 2, or one meeting recorded by another app and by this one, the lines heard in both are kept once. Speakers are kept apart unless you say who is who on the preview. Claude then writes one title and summary; the originals go to Trash.</li>
@@ -107,7 +109,7 @@ export default function AboutPage() {
       </section>
 
       <section className="card about" id="voices" data-testid="about-listening">
-        <h2>Listening back and naming speakers</h2>
+        <h2>Listening and speakers</h2>
         <ul>
           <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. While audio plays, the lock screen has play, pause and 15-second skips too. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
           <li>Tap a speaker&apos;s name, or <b>Name Speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
@@ -124,6 +126,15 @@ export default function AboutPage() {
           <li>A to-do or reminder you tick moves to Done today and stays there until midnight. Untick it to open it again.</li>
           <li>After that it is kept, not deleted: <b>Show Earlier</b> at the foot of To-Dos lists everything completed before today. Items from a recording also stay, ticked, inside that conversation and in search, and Zeus can still see them.</li>
           <li>With Apple Reminders on in Settings, To-Dos has a button that sends open items there. Items you send are marked, and do not also alert in this app. It needs one Shortcut, made once in the Shortcuts app: name it exactly <b>{APPLE_SHORTCUT_NAME}</b>; add &quot;Get Dictionary from Input&quot; with Shortcut Input; add &quot;Repeat with Each&quot;; inside it add &quot;Add New Reminder&quot; with Repeat Item&apos;s title, its notes, and its due as the alert time.</li>
+        </ul>
+      </section>
+
+      <section className="card about" id="notifications" data-testid="about-notifications">
+        <h2>Notifications</h2>
+        <ul>
+          <li>A reminder alerts this phone when it is due. The switch is in Settings.</li>
+          <li>If Settings says Off with an arrow, iPhone is not letting this app send them. Open iPhone&apos;s own Settings, then Notifications, then Voice Notes, and allow them.</li>
+          <li>The iPhone app and Safari cannot show them. They come from the Voice Notes icon added to the Home Screen from Safari, so keep that one too.</li>
         </ul>
       </section>
 

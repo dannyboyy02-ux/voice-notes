@@ -60,7 +60,7 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
         <div className="with-action">
           <Link className="item list-link" href={`/notes/${r.id}`} data-testid="note" draggable={false}>
             <span className="item-title">{title}{r.part > 1 ? ` (part ${r.part})` : ""}</span>
-            <span className="small muted">
+            <span className="small muted one-line">
               {time(r.started_at)}
               {r.duration_ms ? ` · ${duration(r.duration_ms / 1000)}` : ""}
               {inFolder ? <> · <span data-testid="row-folder">{inFolder}</span></> : null}
@@ -95,7 +95,6 @@ export default function ConversationList({ rows, extra = [], showFolder = true, 
       {open && (
         <ConversationMenu
           row={open}
-          showFolder={showFolder}
           onClose={() => setOpen(null)}
           onChanged={async () => { setFolderTick((n) => n + 1); await onChanged(); }}
         />
