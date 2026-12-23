@@ -8,6 +8,7 @@ import { audioKind, importProblem, importStartedAt } from "@/lib/import";
 import { deleteSession, getSession, listSessions, putChunk, putSession, type LocalSession } from "@/lib/recorder/store";
 import { holdRecordingLock, onAskedToFinish, recordingElsewhere, whileUploading } from "@/lib/recorder/tabs";
 import { uploadSession } from "@/lib/recorder/upload";
+import { openSafari, recordsInSafari } from "@/lib/client/safari";
 import { useLive } from "@/lib/client/use-live";
 
 type RecorderApi = {
@@ -22,6 +23,10 @@ type RecorderApi = {
   /** Something worth saying that is not an error, such as a recording too short to keep. Cleared when the next one starts. */
   notice: string;
   start: () => Promise<void>;
+  /** True when recording was handed to Safari and Safari did not open. */
+  safariFailed: boolean;
+  /** Records in this window from now on, without going to Safari. */
+  startHere: () => Promise<void>;
   pause: () => void;
   /** Answers the quiet warning: the recording carries on and the quiet count starts again. */
   keepGoing: () => void;
@@ -78,6 +83,9 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const [engaged, setEngaged] = useState(false);
   const [elsewhere, setElsewhere] = useState<boolean | null>(null);
   const elsewhereNow = useRef(false);
+  const [safariFailed, setSafariFailed] = useState(false);
+  const stayHere = useRef(false);
+  const safariCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const refreshLocal = useCallback(async () => {
     const other = await recordingElsewhere();
@@ -150,6 +158,17 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   useLive(follow, elsewhere ? 2000 : null);
   useEffect(() => onAskedToFinish(() => void recorder.current?.stop()), []);
 
+  // Safari opening puts this app in the background. If that has not happened soon after the tap, it did not open.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden") return;
+      clearTimeout(safariCheck.current);
+      setSafariFailed(false);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => { document.removeEventListener("visibilitychange", onHide); clearTimeout(safariCheck.current); };
+  }, []);
+
   const start = useCallback(async () => {
     // One recorder at a time: a tap while the last recording is still saving is ignored.
     if (recorder.current) return;
@@ -160,6 +179,13 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     }
     setError("");
     setNotice("");
+    setSafariFailed(false);
+    if (recordsInSafari() && !stayHere.current) {
+      openSafari();
+      clearTimeout(safariCheck.current);
+      safariCheck.current = setTimeout(() => setSafariFailed(true), 3000);
+      return;
+    }
     setEngaged(true);
     const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
     lockBand.begin();
@@ -217,6 +243,8 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     }
   }, [userId, refreshLocal, upload]);
 
+  const startHere = useCallback(async () => { stayHere.current = true; await start(); }, [start]);
+
   // The recorder lets go of itself when it has finished saving (see above), whether it was stopped here or by an interruption.
   const stop = useCallback(async () => { await recorder.current?.stop(); }, []);
   const pause = useCallback(() => recorder.current?.pause(), []);
@@ -225,7 +253,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const active = view?.recording ?? false;
 
   return (
-    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, elsewhere, error, notice, start, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
+    <Ctx.Provider value={{ view, recording: active, paused: view?.paused ?? false, engaged, elsewhere, error, notice, start, safariFailed, startHere, pause, keepGoing, resume, stop, local, progress, upload, refreshLocal, importFile, changed }}>
       {children}
     </Ctx.Provider>
   );
