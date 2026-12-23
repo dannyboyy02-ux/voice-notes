@@ -1,9 +1,9 @@
 "use client";
-import { isHomeScreenApp } from "./standalone";
+import { inIPhoneApp, isHomeScreenApp } from "./standalone";
 import { getConfig, getSupabase } from "./supabase";
 
 /** "checking" is the state before the first look has finished: nothing is known yet, so nothing is claimed. */
-export type PushState = "checking" | "on" | "off" | "denied" | "unsupported" | "needs-install" | "not-configured";
+export type PushState = "checking" | "on" | "off" | "denied" | "unsupported" | "needs-install" | "not-configured" | "iphone-app";
 
 function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
   const pad = "=".repeat((4 - (b64url.length % 4)) % 4);
@@ -30,6 +30,8 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
  */
 export async function checkPush(): Promise<PushState | null> {
   const reg = await registerServiceWorker();
+  // Web notifications do not reach a page inside an app. They keep arriving through the Home Screen icon.
+  if (inIPhoneApp()) return "iphone-app";
   if (!reg || !("PushManager" in window) || !("Notification" in window)) {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     return ios && !isHomeScreenApp() ? "needs-install" : "unsupported";

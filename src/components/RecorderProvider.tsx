@@ -11,6 +11,7 @@ import { holdRecordingLock, onTabMessage, passLink, recordingElsewhere, whileUpl
 import { uploadSession } from "@/lib/recorder/upload";
 import { askedToRecord, linkFrom, openSafari, recordsInSafari } from "@/lib/client/safari";
 import { useSafariRecording } from "./useSafariRecording";
+import { inIPhoneApp } from "@/lib/client/standalone";
 import { useLive } from "@/lib/client/use-live";
 
 type RecorderApi = {
@@ -228,7 +229,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
         if (v.recording) {
           lockBand.show(v);
           appLink.current?.tell({ kind: "recording", view: v });
-        } else if (appLink.current) lockBand.saving();
+        } else if (appLink.current || inIPhoneApp()) lockBand.saving();
         else lockBand.end();
       },
       (ids, reason) => {

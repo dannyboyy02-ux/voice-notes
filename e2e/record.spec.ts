@@ -358,6 +358,29 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
   await other.close();
 });
 
+test("the iPhone app records in place, never through Safari, and keeps its band up until the upload is done", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await homeScreenApp(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { get: () => false });
+    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) VoiceNotesApp/1" });
+    const w = window as unknown as { titles: string[] };
+    w.titles = [];
+    const media = Object.getOwnPropertyDescriptor(MediaSession.prototype, "metadata")!;
+    Object.defineProperty(navigator.mediaSession, "metadata", { get() { return media.get!.call(this); }, set(v: MediaMetadata | null) { w.titles.push(v?.title ?? ""); media.set!.call(this, v); } });
+  });
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([]);
+  await page.waitForTimeout(2500);
+  await page.getByTestId("stop-button").click();
+  await expect.poll(() => mock.rows.length, { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { titles: string[] }).titles.filter((t, i, a) => t !== a[i - 1])), { timeout: 10_000 }).toEqual(["Recording", "Saving", ""]);
+  await page.goto("/settings");
+  await expect(page.getByTestId("push-state")).toHaveText("Through the Home Screen icon");
+});
+
 test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
   await mockBackend(page);
   await homeScreenApp(page);
