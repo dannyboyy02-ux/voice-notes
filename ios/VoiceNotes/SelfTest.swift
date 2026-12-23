@@ -32,7 +32,7 @@ enum SelfTest {
             try? await Task.sleep(for: .seconds(1))
             let s = recorder.status
             let hidden = UIApplication.shared.applicationState != .active
-            write("\(second) s \(hidden ? "hidden" : "in front") \(s.phase)\(s.held ? " held" : "") recorded \(Int(s.activeMs / 1000)) level \(s.level.map { String(format: "%.2f", $0) } ?? "none") bands \(VoiceRecorder.bands)")
+            write("\(Date().formatted(.iso8601.time(includingFractionalSeconds: false))) \(second) s \(hidden ? "hidden" : "in front") \(s.phase)\(s.held ? " held" : "") recorded \(Int(s.activeMs / 1000)) level \(s.level.map { String(format: "%.2f", $0) } ?? "none") bands \(VoiceRecorder.bands)")
         }
     }
 

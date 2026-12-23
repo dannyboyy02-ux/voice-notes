@@ -40,6 +40,17 @@ jobs:
         if: always()
         timeout-minutes: 3
         run: bash ios/selftest.sh
+      - name: What it looked like
+        if: always()
+        run: |
+          # In the log itself, small, so they can be looked at without downloading anything.
+          cd /tmp/pictures
+          for p in *.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 55 "$p" --out /tmp/small.jpg > /dev/null
+            echo "PICTURE ${p%.png}"; base64 -i /tmp/small.jpg | fold -w 4000; echo "END PICTURE"
+          done
+          cat steps.log
+          for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

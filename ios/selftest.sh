@@ -5,7 +5,7 @@ set -u
 ID=com.dannyboyy02-ux.voicenotes
 LOG="$(xcrun simctl get_app_container booted $ID data)/Documents/selftest.log"
 cat "$LOG"
-echo "::notice title=self-test::$(grep -E "hidden|page|failed" "$LOG" | sed -E 's/ s hidden//; s/recorded //; s/level 0.00 bands active//' | cut -c1-200 | paste -sd '|' - | cut -c1-3800)"
+echo "::notice title=self-test::$(grep -E "hidden|page|failed" "$LOG" | sed -E 's/^[0-9:Z]+ //; s/ s hidden//; s/recorded //; s/level 0.00 bands active//' | cut -c1-200 | paste -sd '|' - | cut -c1-3800)"
 python3 - "$LOG" <<'P'
 import re, sys
 text = open(sys.argv[1]).read()

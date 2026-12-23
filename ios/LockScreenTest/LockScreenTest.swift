@@ -3,6 +3,7 @@ import XCTest
 /// Locks a simulated iPhone while the app records, and uses the buttons on its lock screen. Run by .github/workflows/ios.yml.
 @MainActor
 final class LockScreenTest: XCTestCase {
+    private var notes = ""
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     func testRecordingFromTheLockScreen() throws {
@@ -32,6 +33,7 @@ final class LockScreenTest: XCTestCase {
         picture("6 cleared")
 
         XCUIDevice.shared.press(.home)
+        note("open the app")
         app.activate()
         sleep(12) // the page collects the recording, if it has not already
         picture("7 app")
@@ -62,11 +64,21 @@ final class LockScreenTest: XCTestCase {
         let button = springboard.buttons[name].firstMatch
         guard button.waitForExistence(timeout: 8) else {
             XCTFail("no \(name) button on the lock screen")
+            note("no \(name)")
             describe("no \(name)")
             return picture("no \(name)")
         }
+        note("press \(name)")
         button.tap()
+        note("pressed \(name)")
         sleep(2)
+        describe("after \(name)")
+    }
+
+    /// Clock times, to lay beside what the app wrote down.
+    private func note(_ what: String) {
+        notes += "\(Date().formatted(.iso8601.time(includingFractionalSeconds: false))) \(what)\n"
+        try? notes.write(toFile: "/tmp/pictures/steps.log", atomically: true, encoding: .utf8)
     }
 
     private func picture(_ name: String) {
