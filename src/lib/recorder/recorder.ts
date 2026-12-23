@@ -244,6 +244,8 @@ export class Recorder {
   private onPulse = () => {
     const track = this.stream?.getAudioTracks()[0];
     if (!this.part || this.stopping || !track) return;
+    // Started without a tap, the sound meter is let in only once the microphone is on.
+    if (this.audio?.state === "suspended") void this.audio.resume().then(() => this.emit()).catch(() => {});
     if (this.heldAt !== null) {
       if (!track.muted) this.release();
       else if (Date.now() - this.heldAt >= HOLD_LIMIT_MS) void this.stop("interrupted");

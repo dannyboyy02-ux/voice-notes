@@ -39,10 +39,12 @@ export class LockBand {
   private audio: HTMLAudioElement | null = null;
   private url = "";
   private shown = "";
+  /** The same silence as a live stream, for a recording that started without a tap. */
+  private engine: AudioContext | null = null;
 
   constructor(private controls: { pause: () => void; resume: () => void }) {}
 
-  /** Call inside the tap that starts the recording: iPhone lets sound start only from a tap. */
+  /** Call inside the tap that starts the recording, if there is one: iPhone lets a sound file start only from a tap. */
   begin(): void {
     if (this.audio || !("mediaSession" in navigator)) return;
     this.url = URL.createObjectURL(new Blob([silentWav(LOOP_S)], { type: "audio/wav" }));
@@ -75,6 +77,9 @@ export class LockBand {
     if (!this.audio) return;
     this.audio.pause();
     this.audio.removeAttribute("src");
+    this.audio.srcObject = null;
+    void this.engine?.close().catch(() => {});
+    this.engine = null;
     this.audio = null;
     URL.revokeObjectURL(this.url);
     this.shown = "";
@@ -89,7 +94,28 @@ export class LockBand {
     try { navigator.mediaSession.setPositionState({ duration: Infinity, position: Math.max(0, seconds), playbackRate: 1 }); } catch { /* only the band's clock */ }
   }
   private play() {
-    void this.audio?.play().catch(() => { /* tried again at the next update */ });
+    void this.audio?.play().catch((e: Error) => {
+      // Anything else is tried again at the next update.
+      if (e.name === "NotAllowedError") this.goLive();
+    });
+  }
+  /**
+   * Refused for want of a tap. While the page is using the microphone, WebKit does let a live stream play without one
+   * (MediaElementSession::playbackStateChangePermitted), and shows it in the band because the band has a title and buttons.
+   */
+  private goLive() {
+    if (!this.audio || this.engine || typeof AudioContext === "undefined") return;
+    try {
+      this.engine = new AudioContext();
+      const out = this.engine.createMediaStreamDestination();
+      const silence = this.engine.createConstantSource();
+      silence.offset.value = 0;
+      silence.connect(out);
+      silence.start();
+      void this.engine.resume().catch(() => {});
+      this.audio.removeAttribute("src");
+      this.audio.srcObject = out.stream;
+    } catch { /* no band; the recording itself does not need it */ }
   }
   private on(action: MediaSessionAction, run: (() => void) | null) {
     try { navigator.mediaSession.setActionHandler(action, run); } catch { /* this phone does not offer that button */ }
