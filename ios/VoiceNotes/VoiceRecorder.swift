@@ -59,7 +59,7 @@ final class VoiceRecorder: NSObject {
 
         // The app was closed with a recording open. Paused, it is still there to go on with. Otherwise it ended there and then.
         for r in RecordingStore.all() where r.end == nil {
-            if r.paused, live == nil { live = r } else { Task { await close(r, .interrupted) } }
+            if r.paused, live == nil { live = r } else { Task { if await close(r, .interrupted) { await onFinished() } } }
         }
         if live == nil { Task { await Band.clear() } }
     }
@@ -222,6 +222,8 @@ final class VoiceRecorder: NSObject {
     @objc private func returned() {
         if held { Task { await resume() } }
         tell()
+        // Finished out of sight, and iPhone left no time to send it.
+        if live == nil, RecordingStore.all().contains(where: { $0.end != nil }) { Task { await onFinished() } }
     }
 
     private func hold() async {

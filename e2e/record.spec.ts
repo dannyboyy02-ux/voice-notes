@@ -362,25 +362,87 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
   await other.close();
 });
 
-test("the iPhone app records in place, never through Safari, and keeps its band up until the upload is done", async ({ page }) => {
+/** Stands in for the iPhone app's own recorder (ios/VoiceNotes), which survives a reload of the page. */
+async function nativeRecorder(page: Page, bytes: number) {
+  await page.addInitScript((bytes) => {
+    const saved = JSON.parse(sessionStorage.getItem("native") ?? "null") as { phase: string; done: object[] } | null;
+    const app = { phase: saved?.phase ?? "idle", done: saved?.done ?? [], asked: [] as string[], refuse: false };
+    const keep = () => sessionStorage.setItem("native", JSON.stringify({ phase: app.phase, done: app.done }));
+    const status = () => ({ phase: app.phase, held: false, activeMs: app.phase === "idle" ? 0 : 61_000, startedAt: Date.now() - 61_000, bytes: 0, level: 0.5 });
+    const voiceNotes = () => (window as unknown as { voiceNotes: { heard: (s: object) => void; collect: () => Promise<void> } }).voiceNotes;
+    const finish = async () => {
+      app.phase = "idle";
+      app.done = [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", startedAt: Date.now() - 61_000, timeZone: "America/New_York", reason: "stopped",
+        parts: [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", mimeType: "audio/mp4", bytes, durationMs: 61_000 }] }];
+      keep();
+      await voiceNotes().collect();
+    };
+    const postMessage = async (m: { ask: string; offset: number }) => {
+      if (m.ask !== "status" && m.ask !== "read") app.asked.push(m.ask);
+      if (m.ask === "start") { if (app.refuse) throw new Error("NotAllowed"); app.phase = "recording"; }
+      if (m.ask === "pause") app.phase = "paused";
+      if (m.ask === "resume") app.phase = "recording";
+      if (m.ask === "finish") void finish();
+      if (m.ask === "finished") return JSON.stringify(app.done);
+      if (m.ask === "read") return btoa("x".repeat(Math.min(1024 * 1024, bytes - m.offset)));
+      if (m.ask === "taken") { app.done = []; keep(); return true; }
+      keep();
+      return JSON.stringify(status());
+    };
+    Object.assign(window, { webkit: { messageHandlers: { recorder: { postMessage } } }, app: Object.assign(app, { finish, say: () => voiceNotes().heard(status()), pause: () => { app.phase = "paused"; keep(); voiceNotes().heard(status()); } }) });
+  }, bytes);
+}
+type App = { app: { asked: string[]; refuse: boolean; done: object[]; finish: () => Promise<void>; pause: () => void } };
+
+test("the iPhone app's own recorder is shown and steered here, survives a reload, and is sent when finished on the lock screen", async ({ page }) => {
+  const bytes = 2_500_000;
   const mock = await mockBackend(page);
   await homeScreenApp(page, true);
-  await page.addInitScript(() => {
-    const w = window as unknown as { titles: string[] };
-    w.titles = [];
-    const media = Object.getOwnPropertyDescriptor(MediaSession.prototype, "metadata")!;
-    Object.defineProperty(navigator.mediaSession, "metadata", { get() { return media.get!.call(this); }, set(v: MediaMetadata | null) { w.titles.push(v?.title ?? ""); media.set!.call(this, v); } });
-  });
+  await nativeRecorder(page, bytes);
   await signIn(page);
   await page.getByTestId("record-button").click();
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
-  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([]);
-  await page.waitForTimeout(2500);
-  await page.getByTestId("stop-button").click();
-  await expect.poll(() => mock.rows.length, { timeout: 20_000 }).toBe(1);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { titles: string[] }).titles.filter((t, i, a) => t !== a[i - 1])), { timeout: 10_000 }).toEqual(["Recording", "Saving", ""]);
+  await expect(page.getByTestId("timer")).toContainText("1:0");
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([]); // never through Safari
+  expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBeNull(); // one band on the lock screen: the app's own
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await page.evaluate(() => (window as unknown as App).app.pause()); // on the lock screen
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+
+  await page.reload();
+  await expect(page.getByTestId("strip")).toContainText("Paused");
+  expect(mock.rows).toHaveLength(0);
+
+  // Finished on the lock screen. The app waits for this to return, so by then the recording has been sent.
+  await page.evaluate(() => (window as unknown as App).app.finish());
+  expect(mock.rows).toHaveLength(1);
+  expect(mock.rows[0]).toMatchObject({ id: "aaaaaaaa-0000-4000-8000-00000000000a", mime_type: "audio/mp4", duration_ms: 61_000, bytes, part: 1, time_zone: "America/New_York" });
+  expect(mock.uploadedBytes).toBe(bytes);
+  expect(await page.evaluate(() => (window as unknown as App).app.done)).toEqual([]);
+  await expect(page.getByTestId("strip")).toHaveCount(0);
+
   await page.goto("/settings");
   await expect(page.getByTestId("push-state")).toHaveText("Home Screen icon");
+});
+
+test("a recording the iPhone app finished while this page was away is collected on opening, and a refused microphone is said", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await homeScreenApp(page, true);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("native")) return;
+    const part = { id: "bbbbbbbb-0000-4000-8000-00000000000b", mimeType: "audio/mp4", bytes: 5000, durationMs: 9000 };
+    sessionStorage.setItem("native", JSON.stringify({ phase: "idle", done: [{ id: part.id, startedAt: Date.now() - 60_000, timeZone: "UTC", reason: "interrupted", parts: [part] }] }));
+  });
+  await nativeRecorder(page, 5000);
+  await signIn(page);
+  await expect.poll(() => mock.rows.length, { timeout: 10_000 }).toBe(1);
+  await expect(page.getByTestId("rec-notice")).toContainText("cut off");
+  await page.evaluate(() => { (window as unknown as App).app.refuse = true; });
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("rec-error")).toContainText("not allowed");
 });
 
 test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
