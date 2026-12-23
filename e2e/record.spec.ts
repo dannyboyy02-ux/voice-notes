@@ -664,13 +664,13 @@ test("the look is dark by default and can be switched to light", async ({ page }
   await page.getByRole("button", { name: "Sign in" }).click();
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await expect(page.getByTestId("theme")).toHaveValue("dark");
-  expect(await background()).toBe("rgb(11, 12, 14)");
+  expect(await background()).toBe("rgb(14, 20, 27)");
   await page.getByTestId("theme").selectOption({ label: "Light" });
-  expect(await background()).toBe("rgb(242, 243, 247)");
+  expect(await background()).toBe("rgb(248, 246, 241)");
   // The choice is remembered on the next open.
   await page.reload();
   await expect(page.getByTestId("theme")).toHaveValue("light");
-  expect(await background()).toBe("rgb(242, 243, 247)");
+  expect(await background()).toBe("rgb(248, 246, 241)");
 });
 
 test("pause stops the clock, the microphone resumes, and stop ends the recording", async ({ page }) => {
@@ -685,10 +685,12 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
     return m * 60 + sec;
   };
 
-  // Idle: no red record button on the page any more, only the blue microphone in the bar.
+  // Idle: no red record button on the page any more, only the microphone, in the middle of the bar.
   await expect(page.getByTestId("recording-screen")).toHaveCount(0);
   await expect(page.getByTestId("stop-button")).toHaveCount(0);
-  await expect(button).toHaveCSS("background-color", "rgb(47, 107, 255)");
+  await expect(button).toHaveCSS("background-color", "rgb(163, 189, 210)");
+  const micBox = (await button.boundingBox())!;
+  expect(micBox.x + micBox.width / 2).toBeCloseTo(390 / 2, 0);
   await button.click();
   await expect(button).toHaveAttribute("aria-label", "Pause recording");
   await expect(page.getByTestId("stop-button")).toBeVisible();
@@ -709,6 +711,11 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
   await expect(page.getByTestId("recording-screen")).toHaveCount(0);
   await expect(page.getByTestId("strip")).toContainText("Paused");
   await expect(button).toHaveCount(1);
+  // The microphone's place now leads back to the recording. It never ends one.
+  await page.getByTestId("show-recording").click();
+  await expect(page.getByTestId("recording-screen")).toBeVisible();
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  await page.getByTestId("recording-close").click();
   expect(await seconds()).toBe(atPause);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/strip.png` });
   await page.getByRole("link", { name: "Folders" }).click();
@@ -810,7 +817,7 @@ test("an audio file imported from inside a folder is filed in that folder", asyn
   await page.getByLabel("Email").fill("me@example.com");
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Imports");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Imports");
   await expect(page.getByTestId("note")).toHaveCount(0);
 
   await page.getByTestId("import-input").setInputFiles("public/selftest-sample.mp3");

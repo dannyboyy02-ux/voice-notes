@@ -434,9 +434,17 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.locator("section", { has: page.getByText("Upcoming", { exact: true }) })).toContainText("Check in with Sam on timing");
   await expect(page.getByRole("heading", { name: "Needs a date" })).toHaveCount(0);
   // Adding one by hand
-  await page.getByPlaceholder("New To-Do").fill("Buy furnace filters");
+  // The plus opens the line to write on, ready to type, and stays for the next one until left empty.
+  await expect(page.getByRole("textbox", { name: "New To-Do" })).toHaveCount(0);
+  await page.getByTestId("new-todo").click();
+  await expect(page.getByRole("textbox", { name: "New To-Do" })).toBeFocused();
+  await page.keyboard.type("Buy furnace filters");
+  await shot(page, "07c-writing");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Buy furnace filters")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "New To-Do" })).toBeFocused();
+  await page.getByRole("textbox", { name: "New To-Do" }).blur();
+  await expect(page.getByTestId("new-todo")).toBeVisible();
 
   // Zeus
   await page.getByRole("link", { name: "Zeus" }).click();
@@ -559,11 +567,11 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Folders tab: the folder, its count, its conversations; rename; remove one; delete the folder
   await page.getByRole("link", { name: "Folders" }).click();
   await expect(page.getByTestId("folder")).toContainText("Dock project");
-  await expect(page.getByTestId("folder")).toHaveText("Dock project2");
-  await expect(page.getByTestId("unfiled")).toHaveText("Not in a folder2");
+  await expect(page.getByTestId("folder")).toHaveText("Dock project2 notes");
+  await expect(page.getByTestId("unfiled")).toHaveText("Not in a folder2 notes");
   await shot(page, "16-folders");
   await page.getByTestId("folder").click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock project");
   await expect(page.getByTestId("note")).toHaveCount(2);
   // Inside a folder the rows do not repeat the folder's name.
   await expect(page.getByTestId("row-folder")).toHaveCount(0);
@@ -573,7 +581,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("note-when")).toContainText("Dock project");
   // Back goes to where it was opened from: the folder.
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock project");
   // Top right of a folder: search, import, and three dots holding Add conversations, Rename folder and Delete folder
   await expect(page.getByRole("button", { name: "Search this folder" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Import audio" })).toBeVisible();
@@ -585,7 +593,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("folder-menu")).toHaveCount(0);
   await page.getByLabel("Folder name").fill("Dock repair");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Dock repair");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dock repair");
   await page.getByTestId("note").filter({ hasText: "2027 Budget Review" }).click({ button: "right" });
   await page.getByRole("button", { name: /Move to folder/ }).click();
   await page.getByRole("button", { name: "Remove from folder" }).click();
@@ -643,10 +651,10 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await shot(page, "18-new-folder");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("New folder name")).toHaveCount(0);
-  await expect(page.getByTestId("folder")).toHaveText("Taxes0");
+  await expect(page.getByTestId("folder")).toHaveText("TaxesEmpty");
   // What is in no folder has a screen of its own, with nothing to rename or delete.
   await page.getByTestId("unfiled").click();
-  await expect(page.getByTestId("folder-name")).toHaveText("Not in a folder");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not in a folder");
   await expect(page.getByTestId("note")).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Folder options" })).toHaveCount(0);
 
@@ -789,7 +797,7 @@ test("before the setup script is run again, Done works as it used to", async ({ 
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   // No completion times: the old "Done" list, newest created first, with every completed item.
-  const done = page.locator("section", { has: page.getByText("Done", { exact: true }) });
+  const done = page.locator("section", { has: page.getByRole("heading", { name: "Done", exact: true }) });
   await expect(done.getByTestId("item")).toHaveCount(2);
   await expect(done).toContainText("Order filter for the furnace");
   await expect(page.getByText("Done today", { exact: true })).toHaveCount(0);
@@ -963,4 +971,74 @@ test("the lock screen's player controls drive the app's player, and a recording 
   expect((await lock()).title).toBe("Recording"); // opening a conversation does not take the band away
   await page.getByTestId("stop-button").click();
   await expect.poll(lock).toEqual({ title: null, state: "none", play: false });
+});
+
+test("a to-do is swiped to complete or delete it, and Settings changes what each way does", async ({ page }) => {
+  const db = await mockBackend(page);
+  await page.goto("/todos");
+  await page.getByLabel("Email").fill("daniel@example.com");
+  await page.getByLabel("Password").fill("pw");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const SURVEY = "Email Sam the property survey";
+  const found = (text: string) => db.items.find((i) => i.text === text)!;
+  const row = (text: string) => page.getByTestId("swipe-row").filter({ hasText: text });
+  const swipe = async (text: string, by: number) => {
+    await row(text).scrollIntoViewIfNeeded();
+    const box = (await row(text).boundingBox())!;
+    const x = by > 0 ? box.x + 60 : box.x + box.width - 60;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + by, box.y + box.height / 2, { steps: 8 });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/swipe-${by}.png` });
+    await page.mouse.up();
+  };
+
+  // A short swipe only shows the button. It neither changes the item nor opens its editor; a tap closes it.
+  await swipe(SURVEY, 100);
+  await expect(page.getByRole("button", { name: `Done ${SURVEY}` })).toHaveCSS("opacity", "1");
+  await expect(page.getByTestId("item-editor")).toHaveCount(0);
+  expect(found(SURVEY).state).toBe("active");
+  await page.waitForTimeout(400);
+  await row(SURVEY).getByTestId("item-edit").click();
+  await expect(page.getByTestId("item-editor")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Done ${SURVEY}` })).toHaveCSS("opacity", "0");
+
+  // The button works, and so does Undo.
+  await swipe(SURVEY, 100);
+  await page.getByRole("button", { name: `Done ${SURVEY}` }).click();
+  await expect.poll(() => found(SURVEY).state).toBe("done");
+  await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => found(SURVEY).state).toBe("active");
+
+  // A long swipe does it at once.
+  await swipe(SURVEY, -260);
+  await expect.poll(() => found(SURVEY).state).toBe("dismissed");
+  await expect(row(SURVEY)).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toContainText("Deleted");
+  await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
+  await expect(row(SURVEY)).toHaveCount(1);
+  expect(found(SURVEY).state).toBe("active");
+
+  // Settings changes both ways, and they are remembered.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByTestId("swipe-right")).toHaveValue("done");
+  await expect(page.getByTestId("swipe-left")).toHaveValue("delete");
+  await page.getByTestId("swipe-right").selectOption({ label: "Off" });
+  await page.getByTestId("swipe-left").selectOption({ label: "Tomorrow" });
+  await page.reload();
+  await expect(page.getByTestId("swipe-left")).toHaveValue("tomorrow");
+  await page.getByRole("link", { name: "To-Dos" }).click();
+  await swipe(SURVEY, 260);
+  await swipe(SURVEY, -260);
+  const nine = new Date(); nine.setDate(nine.getDate() + 1); nine.setHours(9, 0, 0, 0);
+  await expect.poll(() => found(SURVEY)).toMatchObject({ state: "active", type: "reminder", due_at: nine.toISOString() });
+  await expect(page.locator("section", { has: page.getByText("Upcoming", { exact: true }) })).toContainText(SURVEY);
+
+  // The same inside the conversation it came from, where Undo takes the date away again.
+  await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => found(SURVEY)).toMatchObject({ type: "todo", due_at: null });
+  await page.goto(`/notes/${REC.dock}`);
+  await swipe(SURVEY, -260);
+  await expect.poll(() => found(SURVEY).due_at).toBe(nine.toISOString());
+  await expect(row(SURVEY)).toContainText("Tomorrow, 9:00 AM");
 });

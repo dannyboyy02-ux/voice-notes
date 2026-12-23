@@ -42,7 +42,7 @@ export default function SpeakerSheet({ labels, names, samples, known, onSave, on
               onChange={(e) => setDraft((d) => ({ ...d, [l]: e.target.value }))} aria-label={`Name for Speaker ${l}`} />
           </label>
         ))}
-        {problem && <div className="banner rec">{problem}</div>}
+        {problem && <div className="banner">{problem}</div>}
         <div className="row">
           <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="speaker-save">{busy ? "Saving…" : "Save"}</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>

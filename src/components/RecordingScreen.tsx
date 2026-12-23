@@ -35,7 +35,7 @@ export function QuietWarning({ className = "" }: { className?: string }) {
   const { view, paused, keepGoing } = useRecorder();
   if (view?.quietStopIn == null || paused) return null;
   return (
-    <div className={`float tall glass ${className}`} role="alert" data-testid="quiet-warning">
+    <div className={`float tall raised ${className}`} role="alert" data-testid="quiet-warning">
       <span>Stopping in {Math.floor(view.quietStopIn / 60)}:{String(view.quietStopIn % 60).padStart(2, "0")}</span>
       <button className="btn small" onClick={keepGoing} data-testid="keep-recording">Keep Recording</button>
     </div>
@@ -91,7 +91,7 @@ export default function RecordingScreen() {
   return (
     <div className="recording-screen" role="dialog" aria-modal="true" aria-label="Recording" data-testid="recording-screen" data-bytes={view?.totalBytes ?? 0} data-quiet={view?.quietWatch}>
       <div className="recording-top">
-        <button className="icon-btn glass" onClick={() => setOpen(false)} aria-label="Back to the app" data-testid="recording-close"><DownIcon /></button>
+        <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Back to the app" data-testid="recording-close"><DownIcon /></button>
         <div className="recording-state" data-testid="bar-timer">
           {recording && !still && <span className="rec-dot" aria-hidden="true" />}
           {recording ? (paused ? "Paused" : view?.held ? "Microphone off" : "Recording") : ""}
@@ -109,13 +109,13 @@ export default function RecordingScreen() {
       )}
       <div className="recording-buttons">
         {waiting ? (
-          <div className="big"><button className="blue" onClick={() => void start()} aria-label="Record" data-testid="record-button"><MicIcon size={34} /></button><span>Record</span></div>
+          <div className="big"><button className="go" onClick={() => void start()} aria-label="Record" data-testid="record-button"><MicIcon size={34} /></button><span>Record</span></div>
         ) : (
           <>
             <div className="big">
               {paused
-                ? <button className="blue" onClick={resume} aria-label="Resume recording" data-testid="record-button"><MicIcon size={34} /></button>
-                : <button className="glass" onClick={pause} disabled={!recording} aria-label="Pause recording" data-testid="record-button"><PauseIcon size={30} /></button>}
+                ? <button className="go" onClick={resume} aria-label="Resume recording" data-testid="record-button"><MicIcon size={34} /></button>
+                : <button onClick={pause} disabled={!recording} aria-label="Pause recording" data-testid="record-button"><PauseIcon size={30} /></button>}
               <span aria-hidden="true">{paused ? "Resume" : "Pause"}</span>
             </div>
             <div className="big">

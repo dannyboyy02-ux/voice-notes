@@ -13,10 +13,11 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0b0c0e",
+  // The bar at the top of every screen, in both looks, so the phone's own clock sits on the same color.
+  themeColor: "#2e4a62",
 };
 
-const THEME_SCRIPT = `try{var t=localStorage.getItem("voice-notes-theme");if(t==="light"||t==="auto"){document.documentElement.dataset.theme=t;if(t==="light"||matchMedia("(prefers-color-scheme: light)").matches)document.addEventListener("DOMContentLoaded",function(){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#f2f3f7")})}}catch(e){}`;
+const THEME_SCRIPT = `try{var t=localStorage.getItem("voice-notes-theme");if(t==="light"||t==="auto")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

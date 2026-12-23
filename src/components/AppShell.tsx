@@ -50,7 +50,7 @@ function Login({ db, onDone }: { db: SupabaseClient; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <main className="page">
-      <h1>Voice Notes</h1>
+      <div className="top"><h1>Voice Notes</h1></div>
       <form
         className="card"
         onSubmit={async (e) => {
@@ -67,7 +67,7 @@ function Login({ db, onDone }: { db: SupabaseClient; onDone: () => void }) {
         <input id="email" className="input" type="email" autoComplete="username" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <label className="label" htmlFor="password">Password</label>
         <input id="password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        {error && <div className="banner rec">{error}</div>}
+        {error && <div className="banner">{error}</div>}
         <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
     </main>
@@ -176,7 +176,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (gate.kind === "setup") {
     return (
       <main className="page">
-        <h1>Voice Notes</h1>
+        <div className="top"><h1>Voice Notes</h1></div>
         <div className="card">
           <h2>Setup is not finished</h2>
           <p className="small">These environment variables are missing in the Vercel project. Add them, then redeploy.</p>
@@ -190,7 +190,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (gate.kind === "not-owner" && db) {
     return (
       <main className="page">
-        <h1>Voice Notes</h1>
+        <div className="top"><h1>Voice Notes</h1></div>
         <div className="card">
           <h2>{gate.configured ? "This is not the owner's account" : "One more setup step"}</h2>
           <p className="small">
@@ -212,7 +212,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <RecorderProvider userId={gate.userId}>
       <DockSlot value={slot}>
       <main className="page">
-        {gate.warning && <div className="banner rec">{gate.warning}</div>}
+        {gate.warning && <div className="banner">{gate.warning}</div>}
         {children}
       </main>
       <TabBar overdue={overdue} slotRef={setSlot} toast={toast && (

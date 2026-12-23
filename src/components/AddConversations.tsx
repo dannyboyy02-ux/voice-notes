@@ -59,7 +59,7 @@ export default function AddConversations({ folder, onClose, onAdded }: { folder:
         <div className="sheet-title">
           <h2 className="two-line">Add to {folder.name}</h2>
         </div>
-        {problem && <div className="banner rec">{problem}</div>}
+        {problem && <div className="banner">{problem}</div>}
         {rows && (rows.length === 0 ? (
           <p className="muted" style={{ padding: "0 4px" }}>Everything is already here</p>
         ) : (

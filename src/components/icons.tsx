@@ -22,6 +22,8 @@ export const ChevronIcon = draw(<path d="M9.5 6l5.5 6-5.5 6" />, 16, 2.2);
 export const PickIcon = draw(<path d="M8 9.5L12 5.5l4 4M8 14.5l4 4 4-4" />, 16, 2.2);
 export const MoreIcon = draw(<><circle cx="5.5" cy="12" r="1.2" fill="currentColor" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /><circle cx="18.5" cy="12" r="1.2" fill="currentColor" /></>);
 export const PlusIcon = draw(<path d="M12 5v14M5 12h14" />);
+export const SwipeRightIcon = draw(<path d="M4.5 12h15M13.5 6l6 6-6 6" />);
+export const SwipeLeftIcon = draw(<path d="M19.5 12h-15M10.5 6l-6 6 6 6" />);
 export const CloseIcon = draw(<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />, 20, 2);
 export const ClockIcon = draw(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.2V12l3.2 2" /></>);
 export const SendIcon = draw(<path d="M12 19V5.5M6 11l6-6 6 6" />, 20, 2.4);

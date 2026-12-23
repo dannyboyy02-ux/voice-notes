@@ -6,10 +6,11 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { runningClock } from "@/lib/format";
 import { askToFinish } from "@/lib/recorder/tabs";
-import { BoltIcon, CloseIcon, FolderIcon, MicIcon, NotesIcon, PauseIcon, TodoIcon } from "./icons";
+import { BoltIcon, CloseIcon, FolderIcon, MicIcon, NotesIcon, PauseIcon, TodoIcon, WaveIcon } from "./icons";
 import { useRecorder } from "./RecorderProvider";
 import RecordingScreen, { QuietWarning, useFinish, useRecordedMs } from "./RecordingScreen";
 
+/** Two places on each side of the microphone. */
 const TABS = [
   { href: "/notes", label: "Notes", glyph: <NotesIcon /> },
   { href: "/todos", label: "To-Dos", glyph: <TodoIcon /> },
@@ -32,13 +33,13 @@ function Strip() {
   const finish = useFinish();
   const state = paused ? "Paused" : view?.held ? "Microphone off" : "Recording";
   return (
-    <div className="float strip glass" role="group" aria-label="Recording controls" data-testid="strip">
+    <div className="float strip raised" role="group" aria-label="Recording controls" data-testid="strip">
       <button className="strip-open" onClick={() => setOpen(true)} data-testid="strip-open">
         <span className={`rec-dot${state === "Recording" ? "" : " still"}`} aria-hidden="true" />
         <span data-testid="timer">{runningClock(recorded)}</span>
         <span className="muted" data-testid="bar-timer">{state}</span>
       </button>
-      <button className="icon-btn plain" onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
+      <button className="icon-btn" onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
         {paused ? <MicIcon size={24} /> : <PauseIcon />}
       </button>
       <button className="finish-dot" onClick={finish} aria-label="Finish recording" data-testid="stop-button"><i /></button>
@@ -49,9 +50,9 @@ function Strip() {
 /** One short message with what can be done about it. */
 function Note({ testid, children, onClose }: { testid: string; children: React.ReactNode; onClose?: () => void }) {
   return (
-    <div className="float tall glass" role="status" data-testid={testid}>
+    <div className="float tall raised" role="status" data-testid={testid}>
       {children}
-      {onClose && <button className="icon-btn plain" onClick={onClose} aria-label="Close"><CloseIcon /></button>}
+      {onClose && <button className="icon-btn" onClick={onClose} aria-label="Close"><CloseIcon /></button>}
     </div>
   );
 }
@@ -92,12 +93,24 @@ function RecorderNotes() {
 }
 
 /**
- * The foot of every screen. From the bottom up: four places and the blue microphone beside them; the
+ * The foot of every screen. From the bottom up: the bar, with two places on each side of the microphone; the
  * recording, while there is one; the screen's own control; and any short message.
  */
 export default function TabBar({ overdue, toast, slotRef }: { overdue: number; toast: React.ReactNode; slotRef: (el: HTMLElement | null) => void }) {
   const pathname = usePathname();
-  const { recording, engaged, filling, start } = useRecorder();
+  const { recording, engaged, filling, start, setOpen } = useRecorder();
+  const place = (t: (typeof TABS)[number]) => {
+    const on = pathname.startsWith(t.href) || (t.href === "/notes" && (pathname === "/" || pathname.startsWith("/merge")));
+    return (
+      <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+        <span className="glyph">
+          {t.glyph}
+          {t.href === "/todos" && overdue > 0 && <span className="badge" aria-label={`${overdue} overdue, `} data-testid="overdue-badge">{overdue}</span>}
+        </span>
+        <span>{t.label}</span>
+      </Link>
+    );
+  };
   return (
     <>
       <div className="dock">
@@ -106,25 +119,16 @@ export default function TabBar({ overdue, toast, slotRef }: { overdue: number; t
           <RecorderNotes />
           <div className="dock-slot" ref={slotRef} />
           {recording && !filling && <><QuietWarning /><Strip /></>}
-          <div className="bar">
-            <nav className="tabs glass" aria-label="Main">
-              {TABS.map((t) => {
-                const on = pathname.startsWith(t.href) || (t.href === "/notes" && (pathname === "/" || pathname.startsWith("/merge")));
-                return (
-                  <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
-                    {t.glyph}<span>{t.label}</span>
-                    {t.href === "/todos" && overdue > 0 && <span className="badge" aria-label={`, ${overdue} overdue`} data-testid="overdue-badge">{overdue}</span>}
-                  </Link>
-                );
-              })}
-            </nav>
-            {/* One tap starts recording from any screen. A stray tap is harmless: a recording stopped within
-                two seconds is not kept (see RecorderProvider). */}
-            {!recording && !filling && (
-              <button className="mic" onClick={() => void start()} disabled={engaged} aria-label={engaged ? "Saving the last recording" : "Start recording"} data-testid="record-button"><MicIcon /></button>
-            )}
-          </div>
         </div>
+        <nav className="tabs" aria-label="Main">
+          {TABS.slice(0, 2).map(place)}
+          {/* One tap starts recording from any screen, and while recording leads back to it: it never ends one.
+              A stray tap is harmless: a recording stopped within two seconds is not kept (see RecorderProvider). */}
+          {recording || filling
+            ? <button className="mic live" onClick={() => setOpen(true)} aria-label="Show the recording" data-testid="show-recording"><WaveIcon size={31} weight={2} /></button>
+            : <button className="mic" onClick={() => void start()} disabled={engaged} aria-label={engaged ? "Saving the last recording" : "Start recording"} data-testid="record-button"><MicIcon size={31} /></button>}
+          {TABS.slice(2).map(place)}
+        </nav>
       </div>
       <RecordingScreen />
     </>

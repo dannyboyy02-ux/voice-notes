@@ -7,6 +7,8 @@ import { ChevronIcon, FolderIcon, NotesIcon, PlusIcon } from "@/components/icons
 import ScreenTop from "@/components/ScreenTop";
 import type { Folder } from "@/lib/types";
 
+const holds = (n: number) => (n === 0 ? "Empty" : `${n} note${n === 1 ? "" : "s"}`);
+
 export default function FoldersPage() {
   const { db, trash, folders } = useApp();
   const [list, setList] = useState<Folder[] | null>(null);
@@ -51,7 +53,7 @@ export default function FoldersPage() {
   return (
     <>
       <ScreenTop title="Folders">
-        {folders && <button className="icon-btn glass" onClick={() => { setProblem(""); setName(""); }} aria-label="New folder" data-testid="new-folder"><PlusIcon /></button>}
+        {folders && <button className="icon-btn" onClick={() => { setProblem(""); setName(""); }} aria-label="New folder" data-testid="new-folder"><PlusIcon /></button>}
       </ScreenTop>
       {!folders ? (
         <div className="banner">Folders are not switched on yet. Run the newest supabase/setup.sql in Supabase once, then reopen the app.</div>
@@ -64,20 +66,20 @@ export default function FoldersPage() {
               <button type="button" className="btn secondary" onClick={() => { setName(null); setProblem(""); }}>Cancel</button>
             </form>
           )}
-          {problem && <div className="banner rec">{problem}</div>}
+          {problem && <div className="banner">{problem}</div>}
           {list && (
             <>
               {list.length > 0 && (
                 <div className="group">
                   {list.map((f) => (
                     <Link className="line" href={`/folders/${f.id}`} key={f.id} data-testid="folder">
-                      <FolderIcon size={24} weight={1.8} className="tint" /><span>{f.name}</span><span className="value">{counts[f.id] ?? 0}<ChevronIcon /></span>
+                      <span className="disc"><FolderIcon size={20} weight={2} /></span><span>{f.name}</span><span className="value">{holds(counts[f.id] ?? 0)}<ChevronIcon /></span>
                     </Link>
                   ))}
                 </div>
               )}
               <div className="group">
-                <Link className="line" href="/folders/none" data-testid="unfiled"><NotesIcon size={24} weight={1.8} /><span>Not in a folder</span><span className="value">{unfiled}<ChevronIcon /></span></Link>
+                <Link className="line" href="/folders/none" data-testid="unfiled"><span className="disc"><NotesIcon size={20} weight={2} /></span><span>Not in a folder</span><span className="value">{holds(unfiled)}<ChevronIcon /></span></Link>
               </div>
             </>
           )}

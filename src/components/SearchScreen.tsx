@@ -6,6 +6,7 @@ import { clearSearches, keepSearch, loadSearches } from "@/lib/client/searches";
 import { dayName, runningClock } from "@/lib/format";
 import { useApp } from "./AppShell";
 import { ClockIcon } from "./icons";
+import SectionHead from "./SectionHead";
 
 type Hit = { recording_id: string; title: string | null; started_at: string; kind: string; at_ms: number | null; snippet: string };
 
@@ -77,7 +78,7 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
   return (
     <div className="search-screen" role="dialog" aria-modal="true" aria-label={folder ? `Search in ${folder.name}` : "Search"} data-testid="search-screen">
       <div className="search-inner">
-        <form className="row" role="search" onSubmit={(e) => { e.preventDefault(); setRecent(keepSearch(query)); }}>
+        <form className="top search-top" role="search" onSubmit={(e) => { e.preventDefault(); setRecent(keepSearch(query)); }}>
           <input
             className="input"
             type="search"
@@ -107,14 +108,11 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
                 ))}
               </div>
             )}
-            {partial && <p className="small muted" style={{ padding: "0 16px" }} data-testid="search-partial">Some matches in this folder may be missing. The database needs its update.</p>}
+            {partial && <p className="small muted" data-testid="search-partial">Some matches in this folder may be missing. The database needs its update.</p>}
           </section>
         ) : recent.length > 0 && (
           <section className="section">
-            <div className="spread" style={{ padding: "0 12px 0 16px" }}>
-              <h2 className="label">Recent</h2>
-              <button className="text-btn" onClick={() => setRecent(clearSearches())}>Clear</button>
-            </div>
+            <SectionHead title="Recent"><button className="text-btn" onClick={() => setRecent(clearSearches())}>Clear</button></SectionHead>
             <div className="group">
               {recent.map((s) => (
                 <button key={s} className="line" onClick={() => setQuery(s)} data-testid="recent-search"><ClockIcon /><span>{s}</span></button>

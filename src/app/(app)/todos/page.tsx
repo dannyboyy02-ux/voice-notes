@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useApp } from "@/components/AppShell";
 import ItemEditor from "@/components/ItemEditor";
 import { applyNames, readNames } from "@/lib/speakers";
 import { PlusIcon, SearchIcon } from "@/components/icons";
 import ScreenTop from "@/components/ScreenTop";
+import SectionHead from "@/components/SectionHead";
 import SearchScreen from "@/components/SearchScreen";
+import SwipeItem from "@/components/SwipeItem";
 import { enablePush, type PushState } from "@/lib/client/push";
 import { APPLE_MAX_ITEMS, appleRemindersLink } from "@/lib/apple";
 import { byDoneAt, doneToday, startOfToday } from "@/lib/done";
@@ -17,7 +20,7 @@ import { ITEM_COLUMNS, type Item } from "@/lib/types";
 /** Older completed items load this many at a time. */
 const EARLIER_PAGE = 50;
 
-function Row({ item, onToggle, onEdit }: { item: Item; onToggle: (i: Item) => void; onEdit: (i: Item) => void }) {
+function Row({ item, onToggle, onEdit, onChange }: { item: Item; onToggle: (i: Item) => void; onEdit: (i: Item) => void; onChange: (i: Item, values: Partial<Item>) => Promise<void> }) {
   const done = item.state === "done";
   // Read once when the row appears: colour only, and the list is read again whenever the app comes back.
   const [now] = useState(() => Date.now());
@@ -32,6 +35,7 @@ function Row({ item, onToggle, onEdit }: { item: Item; onToggle: (i: Item) => vo
     item.apple_sent_at && !done && <span key="apple">Apple Reminders</span>,
   ].filter(Boolean);
   return (
+    <SwipeItem item={item} onChange={(values) => onChange(item, values)} onEdit={() => onEdit(item)}>
     <div className="item" data-testid="item">
       <label className="hit"><input type="checkbox" checked={done} onChange={() => onToggle(item)} aria-label={`Done: ${item.text}`} /></label>
       <div className="item-body">
@@ -40,6 +44,7 @@ function Row({ item, onToggle, onEdit }: { item: Item; onToggle: (i: Item) => vo
         {parts.length > 0 && <div className="small muted">{parts.map((p, i) => <Fragment key={i}>{i > 0 && " · "}{p}</Fragment>)}</div>}
       </div>
     </div>
+    </SwipeItem>
   );
 }
 
@@ -54,6 +59,8 @@ export default function TodosPage() {
   const [withDoneAt, setWithDoneAt] = useState(true);
   const [sent, setSent] = useState<string[]>([]);
   const [newText, setNewText] = useState("");
+  const [writing, setWriting] = useState(false);
+  const newField = useRef<HTMLInputElement>(null);
   const [searching, setSearching] = useState(false);
 
   const source = `recording:recordings(title, started_at${trash ? ", deleted_at" : ""}${names ? ", speaker_names" : ""})`;
@@ -116,7 +123,7 @@ export default function TodosPage() {
   };
   const toggle = (i: Item) => patch([i.id], { state: i.state === "done" ? "active" : "done" });
 
-  const header = <ScreenTop title="To-Dos"><button className="icon-btn glass" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
+  const header = <ScreenTop title="To-Dos"><button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
   if (!items) return header;
   const nowMs = Date.now();
   const active = items.filter((i) => i.state === "active");
@@ -143,15 +150,21 @@ export default function TodosPage() {
     // The new item comes back from the insert and goes straight onto the list: no reload of everything.
     const { data, error } = await db.from("items").insert({ type: "todo", text: newText.trim(), state: "active" }).select(ITEM_COLUMNS).single();
     if (error || !data) return notify("Could not add it. Check the connection and try again.");
+    // Left open for the next one.
     setNewText("");
+    newField.current?.focus();
     setItems((list) => [data as Item, ...(list ?? [])]);
   };
 
-  const row = (i: Item) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} />;
-  const section = (title: string, list: Item[], alert = false) =>
+  // iPhone opens the keyboard only for a field focused within the tap itself, so it is drawn at once.
+  const startWriting = () => { flushSync(() => setWriting(true)); newField.current?.focus(); };
+
+  const change = (i: Item, values: Partial<Item>) => patch([i.id], values);
+  const row = (i: Item) => <Row key={i.id} item={i} onToggle={toggle} onEdit={setEditing} onChange={change} />;
+  const section = (title: string, list: Item[]) =>
     list.length > 0 && (
       <section className="section">
-        <h2 className={alert ? "alert" : ""}>{title}</h2>
+        <SectionHead title={title}>{list.length}</SectionHead>
         <div className="group">{list.map(row)}</div>
       </section>
     );
@@ -178,35 +191,41 @@ export default function TodosPage() {
           <button className="btn small secondary" onClick={async () => { await patch(sent, { apple_sent_at: null }); setSent([]); }}>Undo</button>
         </div>
       )}
-      {section("Overdue", overdue, true)}
+      {section("Overdue", overdue)}
       {section("Upcoming", upcoming)}
 
       <section className="section">
-        <h2>No date</h2>
+        <SectionHead title="No date">{undated.length || null}</SectionHead>
         <div className="group">
-          <form className="new-item line" onSubmit={add}>
-            <PlusIcon size={24} weight={2.2} />
-            <input placeholder="New To-Do" value={newText} onChange={(e) => setNewText(e.target.value)} aria-label="New To-Do" enterKeyHint="done" />
-            {newText.trim() && <button className="btn small">Add</button>}
-          </form>
+          {writing ? (
+            <form className="new-item line" onSubmit={add}>
+              <span className="blank" />
+              <input ref={newField} value={newText} onChange={(e) => setNewText(e.target.value)} onBlur={() => { if (!newText.trim()) setWriting(false); }} aria-label="New To-Do" enterKeyHint="done" />
+              {newText.trim() && <button className="btn small">Add</button>}
+            </form>
+          ) : (
+            <button className="new-item line" onClick={startWriting} data-testid="new-todo"><span className="plus"><PlusIcon size={20} weight={2.6} /></span><span>New To-Do</span></button>
+          )}
           {undated.map(row)}
         </div>
       </section>
 
       {[["Needs a date", review.filter((i) => i.type === "reminder")] as const, ["Suggested", review.filter((i) => i.type !== "reminder")] as const].map(([title, list]) => list.length > 0 && (
-        <section className="section" key={title}>
-          <h2>{title}</h2>
+        <section className="section hint" key={title}>
+          <SectionHead title={title}>{list.length}</SectionHead>
           <div className="group">
             {list.map((i) => (
-              <div className="item" key={i.id} data-testid="review-item">
+              <SwipeItem key={i.id} item={i} onChange={(values) => change(i, values)} onEdit={() => setEditing(i)}>
+              <div className="item" data-testid="review-item">
                 <div className="item-body">
                   <button className="item-text" onClick={() => setEditing(i)}>{i.text}</button>
                   {i.said && <span className="small muted">“{i.said}”</span>}
                 </div>
                 {i.type === "reminder"
-                  ? <button className="btn small soft" onClick={() => setEditing(i)}>Set Date</button>
-                  : <button className="btn small soft" onClick={() => patch([i.id], { state: "active", needs_review: false })}>Add</button>}
+                  ? <button className="btn small secondary" onClick={() => setEditing(i)}>Set Date</button>
+                  : <button className="btn small secondary" onClick={() => patch([i.id], { state: "active", needs_review: false })}>Add</button>}
               </div>
+              </SwipeItem>
             ))}
           </div>
         </section>
@@ -222,7 +241,7 @@ export default function TodosPage() {
       ) : (
         <section className="section" data-testid="earlier">
           <h2>Done earlier</h2>
-          {earlier.list.length === 0 ? <p className="muted" style={{ padding: "0 16px" }}>None</p> : <div className="group">{earlier.list.map(row)}</div>}
+          {earlier.list.length === 0 ? <p className="muted">None</p> : <div className="group">{earlier.list.map(row)}</div>}
           {earlier.more && <button className="text-btn" onClick={() => void showEarlier()}>Show More</button>}
         </section>
       )}

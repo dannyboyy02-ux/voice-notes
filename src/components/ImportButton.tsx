@@ -14,7 +14,7 @@ export default function ImportButton({ folderId, onMessage, children }: { folder
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <button className="icon-btn glass" disabled={busy} onClick={() => input.current?.click()} aria-label={busy ? "Importing audio" : "Import audio"} data-testid="import-button">{children}</button>
+      <button className="icon-btn" disabled={busy} onClick={() => input.current?.click()} aria-label={busy ? "Importing audio" : "Import audio"} data-testid="import-button">{children}</button>
       <input
         ref={input}
         type="file"

@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
-import { BackIcon } from "@/components/icons";
+import { InnerTop } from "@/components/ScreenTop";
 import { eraseRecording, restoreRecording } from "@/lib/client/recordings";
 
 type Trashed = { id: string; title: string | null; started_at: string; deleted_at: string; storage_path: string | null; merged_into?: string | null };
@@ -33,8 +32,7 @@ export default function TrashPage() {
 
   return (
     <>
-      <div className="top"><Link className="icon-btn glass" href="/settings" aria-label="Back to Settings" data-testid="back"><BackIcon /></Link></div>
-      <h1>Trash</h1>
+      <InnerTop back={{ href: "/settings", name: "Settings" }} title="Trash" />
       {!trash ? (
         <div className="banner">Trash needs the database update. Until then, deleting erases at once.</div>
       ) : (

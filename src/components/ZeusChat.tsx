@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "./AppShell";
 import { useEscape } from "@/lib/client/use-escape";
-import { ChevronIcon, ClockIcon, PlusIcon, SendIcon } from "./icons";
+import { ClockIcon, PlusIcon, SendIcon } from "./icons";
 import ScreenTop from "./ScreenTop";
+import SectionHead from "./SectionHead";
 import SwipeToDelete from "./SwipeToDelete";
 import { AboveBar } from "./TabBar";
 import ZeusAnswer from "./ZeusConfirm";
@@ -113,8 +114,8 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
     <div className="chat" data-testid="zeus-chat">
       {!embedded ? (
         <ScreenTop title={ASSISTANT_NAME}>
-          <button className="icon-btn glass" onClick={() => setHistory(loadChats())} disabled={busy} aria-label="Earlier chats" data-testid="chat-history"><ClockIcon /></button>
-          {turns.length > 0 && <button className="icon-btn glass" onClick={newChat} disabled={busy} aria-label="New chat"><PlusIcon /></button>}
+          <button className="icon-btn" onClick={() => setHistory(loadChats())} disabled={busy} aria-label="Earlier chats" data-testid="chat-history"><ClockIcon /></button>
+          {turns.length > 0 && <button className="icon-btn" onClick={newChat} disabled={busy} aria-label="New chat"><PlusIcon /></button>}
         </ScreenTop>
       ) : turns.length > 0 && (
         <button className="text-btn" style={{ alignSelf: "flex-end", margin: "-10px 0" }} onClick={newChat} disabled={busy}>New Chat</button>
@@ -128,9 +129,12 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
       )}
 
       {turns.length === 0 && (
-        <div className="group">
-          {starters.map((s) => <button key={s} className="line" onClick={() => ask(s)}><span>{s}</span><ChevronIcon /></button>)}
-        </div>
+        <section className="section">
+          <SectionHead title="Ask about">{noteId ? "This note" : "All notes"}</SectionHead>
+          <div className="group">
+            {starters.map((s) => <button key={s} className="line ask-this" onClick={() => ask(s)}><span>{s}</span></button>)}
+          </div>
+        </section>
       )}
 
       {turns.map((t, i) => (
@@ -142,7 +146,7 @@ export default function ZeusChat({ initialNoteId, title = null, embedded = false
       ))}
 
       <AboveBar>
-        <form className="ask glass" onSubmit={(e) => { e.preventDefault(); void ask(draft); }} data-testid="chat-bar">
+        <form className="ask raised" onSubmit={(e) => { e.preventDefault(); void ask(draft); }} data-testid="chat-bar">
           <input placeholder={noteId ? "Ask about this conversation" : `Ask ${ASSISTANT_NAME}`} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`Ask ${ASSISTANT_NAME}`} enterKeyHint="send" />
           {busy
             ? <button type="button" className="icon-btn" onClick={() => stopper.current?.abort()} aria-label="Stop" data-testid="zeus-stop"><i /></button>

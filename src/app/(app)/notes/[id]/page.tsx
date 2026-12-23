@@ -5,11 +5,13 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
 import { useApp } from "@/components/AppShell";
+import SectionHead from "@/components/SectionHead";
 import { AboveBar } from "@/components/TabBar";
 import { useRecorder } from "@/components/RecorderProvider";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
-import { BackIcon, BoltIcon, MoreIcon } from "@/components/icons";
+import { BackIcon, MoreIcon } from "@/components/icons";
 import ItemEditor from "@/components/ItemEditor";
+import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
 import { api } from "@/lib/client/supabase";
@@ -20,16 +22,17 @@ import { explainFailure } from "@/lib/pipeline/explain";
 import { statusLabel } from "@/lib/pipeline/steps";
 import { currentLine, sourcesFor } from "@/lib/playback";
 import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
+import { undoValues } from "@/lib/swipes";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
 // The chat is loaded only when its tab is opened, so a conversation opens without it.
 const ZeusChat = dynamic(() => import("@/components/ZeusChat"), { loading: () => <p className="muted">Loading…</p> });
 
 type Tab = "summary" | "transcript" | "zeus";
-const TABS: { id: Tab; label: React.ReactNode; name: string }[] = [
-  { id: "summary", label: "Summary", name: "Summary" },
-  { id: "transcript", label: "Transcript", name: "Transcript" },
-  { id: "zeus", label: <><BoltIcon size={16} weight={2} /><span>{ASSISTANT_NAME}</span></>, name: ASSISTANT_NAME },
+const TABS: { id: Tab; label: string }[] = [
+  { id: "summary", label: "Summary" },
+  { id: "transcript", label: "Transcript" },
+  { id: "zeus", label: ASSISTANT_NAME },
 ];
 
 /** Going back to where this conversation was opened from, or to Notes when it was opened by a notification or a link. */
@@ -44,7 +47,7 @@ function useBack() {
  * conversation alone). The audio player floats above the bottom bar.
  */
 function Note() {
-  const { db, merging, notify } = useApp();
+  const { db, merging, notify, refreshOverdue } = useApp();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const back = useBack();
@@ -159,28 +162,33 @@ function Note() {
     if (error) return notify(error.message.includes("permission") ? "Renaming needs the newest database script. Run supabase/setup.sql once." : `Could not rename it: ${error.message}`);
     setRec((r) => (r ? { ...r, title: clean } : r));
   };
-  const toggle = async (i: Item) => {
-    const state = i.state === "done" ? "active" : "done";
-    setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state } : x)));
-    const { error } = await db.from("items").update({ state }).eq("id", i.id);
-    if (error) { notify("That change did not save. Check the connection and try again."); setItems((list) => list.map((x) => (x.id === i.id ? { ...x, state: i.state } : x))); }
+  const change = async (i: Item, values: Partial<Item>) => {
+    const show = (v: Partial<Item>) => setItems((list) => list.map((x) => (x.id === i.id ? { ...x, ...v } : x)));
+    show(values);
+    const { error } = await db.from("items").update(values).eq("id", i.id);
+    if (error) { notify("That change did not save. Check the connection and try again."); show(undoValues(i, values)); }
+    refreshOverdue();
   };
+  const toggle = (i: Item) => change(i, { state: i.state === "done" ? "active" : "done" });
 
-  const group = (title: string, list: Item[]) =>
+  /** What is only suggested is told apart by its color and its button, so it has no heading of its own. */
+  const group = (title: string, list: Item[], hint = false) =>
     list.length > 0 && (
-      <section className="section">
-        <h2>{title}</h2>
+      <section className={`section${hint ? " hint" : ""}`} aria-label={title}>
+        {!hint && <SectionHead title={title}>{list.length}</SectionHead>}
         <div className="group">
           {list.map((i) => (
-            <div className="item" key={i.id}>
+            <SwipeItem key={i.id} item={i} onChange={(values) => change(i, values)} onEdit={() => setEditing(i)}>
+            <div className="item">
               {i.state !== "suggested" && <label className="hit"><input type="checkbox" checked={i.state === "done"} onChange={() => toggle(i)} aria-label={`Done: ${i.text}`} /></label>}
               <div className="item-body">
                 <button className={`item-text${i.state === "done" ? " done" : ""}`} onClick={() => setEditing(i)} aria-label={`Edit: ${i.text}`} data-testid="item-edit">{applyNames(i.text, names)}</button>
                 {i.due_at ? <span className="small"><span className={`date${i.state === "active" && new Date(i.due_at).getTime() < now ? " late" : ""}`}>{when(i.due_at)}</span></span>
                   : i.said && <span className="small muted">“{i.said}”</span>}
               </div>
-              {i.state === "suggested" && <button className="btn small soft" onClick={() => setEditing(i)}>{i.type === "reminder" ? "Set Date" : "Review"}</button>}
+              {i.state === "suggested" && <button className="btn small secondary" onClick={() => setEditing(i)}>{i.type === "reminder" ? "Set Date" : "Review"}</button>}
             </div>
+            </SwipeItem>
           ))}
         </div>
       </section>
@@ -189,25 +197,28 @@ function Note() {
 
   return (
     <>
-      <div className="top">
-        <button className="icon-btn glass" onClick={back} aria-label="Back" data-testid="back"><BackIcon /></button>
-        <button className="icon-btn glass" onClick={() => setMenu(true)} aria-label="Conversation options" aria-haspopup="dialog" data-testid="note-options"><MoreIcon /></button>
-      </div>
-      <div className="note-head">
+      <div className="top inner">
+        <button className="icon-btn" onClick={back} aria-label="Back" data-testid="back"><BackIcon /></button>
         {titleDraft === null ? (
-          <h1 className="note-title"><button className="title-edit" onClick={() => setTitleDraft(rec.title ?? "")} aria-label={`Rename: ${rec.title ?? "Untitled recording"}`} data-testid="note-title">{rec.title ?? (processing ? "New recording" : "Untitled recording")}</button></h1>
+          <h1><button className="title-edit" onClick={() => setTitleDraft(rec.title ?? "")} aria-label={`Rename: ${rec.title ?? "Untitled recording"}`} data-testid="note-title">{rec.title ?? (processing ? "New recording" : "Untitled recording")}</button></h1>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); void saveTitle(); }}>
             <input className="input title-input" autoFocus maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => void saveTitle()} aria-label="Title" data-testid="title-input" />
           </form>
         )}
-        <div className="small muted" data-testid="note-when">
-          {dateTime(rec.started_at)}
-          {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}{folderId && folder ? ` · ${folder}` : ""}
+        <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Conversation options" aria-haspopup="dialog" data-testid="note-options"><MoreIcon /></button>
+        <div className="seg" role="tablist" aria-label="Parts of this conversation">
+          {TABS.map((t) => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => { setTab(t.id); if (t.id === "summary") void load(); }} data-testid={`tab-${t.id}`}>{t.label}</button>
+          ))}
         </div>
       </div>
+      <div className="when" data-testid="note-when">
+        {dateTime(rec.started_at)}
+        {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}{folderId && folder ? ` · ${folder}` : ""}
+      </div>
       {rec.status !== "ready" && (
-        <div className={`banner ${rec.status === "failed" ? "rec" : ""}`} data-testid="note-status" role="status">
+        <div className="banner" data-testid="note-status" role="status">
           <span>
             {statusLabel(rec)}
             {rec.status === "failed" && rec.last_error ? `: ${explainFailure(rec.failed_step, rec.last_error)}` : ""}
@@ -220,20 +231,15 @@ function Note() {
         </div>
       )}
 
-      <div className="seg" role="tablist" aria-label="Parts of this conversation">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} aria-label={t.name} className={tab === t.id ? "on" : ""} onClick={() => { setTab(t.id); if (t.id === "summary") void load(); }} data-testid={`tab-${t.id}`}>{t.label}</button>
-        ))}
-      </div>
       {tab !== "zeus" && sources.length > 0 && !recording && <AboveBar><PlayerBar player={player} totalMs={totalMs} /></AboveBar>}
 
       {tab === "summary" && (
         <>
-          {rec.summary ? <p className="summary" data-testid="note-summary">{applyNames(rec.summary, names)}</p> : !processing && <p className="summary muted">No summary</p>}
-          {group("To-Dos", items.filter((i) => i.state !== "suggested"))}
-          {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"))}
-          {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"))}
-          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 4px" }} data-testid="audio-missing">Audio no longer kept</p>}
+          {(rec.summary || !processing) && <div className="group">{rec.summary ? <p className="summary" data-testid="note-summary">{applyNames(rec.summary, names)}</p> : <p className="summary muted">No summary</p>}</div>}
+          {group("To-Dos", items.filter((i) => i.state === "active" || i.state === "done"))}
+          {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"), true)}
+          {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"), true)}
+          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">Audio no longer kept</p>}
           {/* Offered only where the cheaper model did the reading: the best model would only read it the same again. */}
           {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
             <button className="btn secondary" onClick={() => act("redo")} data-testid="redo">Rewrite Summary</button>
@@ -243,11 +249,11 @@ function Note() {
 
       {tab === "transcript" && (
         lines.length > 0 ? (
-          <section className="transcript" data-testid="transcript">
-            <div className="spread">
-              <span className="small muted">{labels.length > 1 ? `${labels.length} speakers` : "1 speaker"}</span>
-              <button className="text-btn" onClick={() => openNaming(labels)} data-testid="name-speakers">{Object.keys(names).length ? "Rename Speakers" : "Name Speakers"}</button>
-            </div>
+          <section className="section" data-testid="transcript">
+            <SectionHead title={labels.length > 1 ? `${labels.length} speakers` : "1 speaker"}>
+              <button className="text-btn" onClick={() => openNaming(labels)} data-testid="name-speakers">{Object.keys(names).length ? "Rename speakers" : "Name speakers"}</button>
+            </SectionHead>
+            <div className="group">
             {lines.map((l, i) => (
               <div key={l.idx}>
                 {pieces && (i === 0 || (lines[i - 1].segment ?? 0) !== (l.segment ?? 0)) && (
@@ -267,14 +273,15 @@ function Note() {
                 </div>
               </div>
             ))}
+            </div>
           </section>
-        ) : !processing && <p className="summary muted">No transcript</p>
+        ) : !processing && <p className="muted">No transcript</p>
       )}
 
       {tab === "zeus" && (
         lines.length > 0
           ? <ZeusChat embedded initialNoteId={id} title={rec.title ?? "this recording"} />
-          : !processing && <p className="summary muted">No transcript</p>
+          : !processing && <p className="muted">No transcript</p>
       )}
 
       {naming && (
