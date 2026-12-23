@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "@/lib/client/use-live";
 import { useApp } from "@/components/AppShell";
+import { useRecorder } from "@/components/RecorderProvider";
 import Bolt from "@/components/Bolt";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { MoreIcon } from "@/components/icons";
@@ -90,7 +91,7 @@ function Note() {
     return data?.signedUrl ?? null;
   }, [db, id, ownPath]);
   const totalMs = rec?.duration_ms ?? lines.at(-1)?.end_ms ?? 0;
-  const player = usePlayer(sources, sign, totalMs);
+  const player = usePlayer(sources, sign, totalMs, rec?.title || "Conversation", useRecorder().engaged);
   const starts = lines.map((l) => l.start_ms);
   const speaking = player.playing || player.ms > 0 ? currentLine(starts, player.ms) : -1;
 

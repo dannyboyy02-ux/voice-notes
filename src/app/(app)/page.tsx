@@ -7,12 +7,15 @@ import { useRecorder } from "@/components/RecorderProvider";
 import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/components/ConversationList";
 import { useRecordedMs } from "@/components/TabBar";
 import { clock, duration, megabytes } from "@/lib/format";
+import PocketScreen from "@/components/PocketScreen";
+import { readAwayResult } from "@/lib/recorder/away";
 import { deleteSession, patchSession, type LocalSession } from "@/lib/recorder/store";
 
 export default function RecordPage() {
   const { db, trash, folders } = useApp();
   const { view, recording, paused, engaged, error, notice, local, progress, upload, refreshLocal, changed } = useRecorder();
   const recorded = useRecordedMs();
+  const [pocket, setPocket] = useState(false);
   const [recent, setRecent] = useState<ConversationRow[]>([]);
 
   const refresh = useCallback(async () => {
@@ -45,6 +48,7 @@ export default function RecordPage() {
 
   return (
     <>
+      {pocket && <PocketScreen onClose={() => setPocket(false)} />}
       {orphans.map((s) => (
         <div className="card" key={s.id} data-testid="recover">
           <h2>Unfinished recording found</h2>
@@ -74,10 +78,14 @@ export default function RecordPage() {
             <div className="banner">
               {paused
                 ? "Paused. Tap the microphone to carry on, or the red square to finish."
-                : "Tap the microphone to pause. Keep this screen open: locking the phone or switching apps stops the recording."}
+                // Read each time it is shown: the answer is measured on this phone, and an iPhone update can change it.
+                : readAwayResult() === "kept"
+                  ? "Tap the microphone to pause. On this phone, recording has carried on with the app in the background."
+                  : "Tap the microphone to pause. To put the phone away, use Pocket screen: if you lock it, iPhone may switch the microphone off until you come back."}
               {!paused && view.wakeLock !== "on" && " The screen may dim: tap it now and then."}
             </div>
-            {view.notice && <div className="banner rec">{view.notice}</div>}
+            {view.notice && <div className="banner" data-testid="rec-message">{view.notice}</div>}
+            {!paused && <button className="btn secondary" onClick={() => setPocket(true)} data-testid="pocket-open">Pocket screen</button>}
           </>
         ) : null}
         {error && <div className="banner rec">{error}</div>}

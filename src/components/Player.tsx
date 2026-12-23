@@ -11,8 +11,9 @@ export type PlayerApi = PlayerState & { playAt: (ms: number) => void; toggle: ()
  * One audio element for a whole conversation, whatever the number of files behind it.
  * The signed links are fetched when the conversation opens, not on the first tap: iPhone Safari lets audio
  * start only directly from a tap, and waiting for a link in between would lose that.
+ * Nothing plays while recording: the microphone would pick it up.
  */
-export function usePlayer(sources: Source[], sign: (recordingId: string) => Promise<string | null>, totalMs: number): PlayerApi {
+export function usePlayer(sources: Source[], sign: (recordingId: string) => Promise<string | null>, totalMs: number, title: string, recording: boolean): PlayerApi {
   const audio = useRef<HTMLAudioElement | null>(null);
   const current = useRef(0);
   const urls = useRef<(string | null)[]>([]);
@@ -83,6 +84,7 @@ export function usePlayer(sources: Source[], sign: (recordingId: string) => Prom
   }, [key]);
 
   const playAt = (ms: number) => {
+    if (recording) return;
     const clamped = Math.max(0, Math.min(ms, totalMs));
     const { index, local_ms } = locate(sources, clamped);
     setState((st) => ({ ...st, ms: clamped }));
@@ -92,8 +94,10 @@ export function usePlayer(sources: Source[], sign: (recordingId: string) => Prom
     const a = audio.current;
     if (!a) return;
     if (!a.paused) return a.pause();
-    playAt(state.ms);
+    playFromHere();
   };
+  /** From where it stands, or from the beginning once it has played to the end. */
+  const playFromHere = () => playAt(totalMs > 0 && state.ms >= totalMs - 1000 ? 0 : state.ms);
   const skip = (byMs: number) => playAt(state.ms + byMs);
   const cycleSpeed = () => {
     const speed = nextSpeed(state.speed);
@@ -101,7 +105,44 @@ export function usePlayer(sources: Source[], sign: (recordingId: string) => Prom
     setState((st) => ({ ...st, speed }));
   };
 
-  return { ...state, playAt, toggle, skip, cycleSpeed };
+  // The lock screen and headphones show and control the same player.
+  const controls = useRef({ playAt, playFromHere, skip });
+  useEffect(() => { controls.current = { playAt, playFromHere, skip }; });
+  const { playing, speed } = state;
+  const started = useRef(false);
+  useEffect(() => {
+    const media = "mediaSession" in navigator ? navigator.mediaSession : null;
+    if (!media || recording || (!playing && !started.current)) return;
+    started.current = true;
+    media.metadata = new MediaMetadata({ title, artist: "Voice Notes", artwork: [{ src: "/icons/icon-512.png?v=3", sizes: "512x512", type: "image/png" }] });
+    media.playbackState = playing ? "playing" : "paused";
+    const on = (action: MediaSessionAction, run: MediaSessionActionHandler) => { try { media.setActionHandler(action, run); } catch { /* this phone does not offer that button */ } };
+    on("play", () => controls.current.playFromHere());
+    on("pause", () => audio.current?.pause());
+    on("seekbackward", (d) => controls.current.skip(-(d.seekOffset ?? 15) * 1000));
+    on("seekforward", (d) => controls.current.skip((d.seekOffset ?? 15) * 1000));
+    on("seekto", (d) => { if (d.seekTime != null) controls.current.playAt(d.seekTime * 1000); });
+  }, [playing, title, recording]);
+  // The whole conversation's time, not that of the file behind this stretch of it. Whole seconds are enough.
+  const second = Math.floor(state.ms / 1000);
+  useEffect(() => {
+    if (!started.current || !("mediaSession" in navigator) || totalMs <= 0) return;
+    try { navigator.mediaSession.setPositionState({ duration: totalMs / 1000, position: Math.min(second, totalMs / 1000), playbackRate: speed }); } catch { /* only the lock screen's progress bar */ }
+  }, [second, speed, totalMs, playing]);
+  // A recording takes over: playback stops and leaves the lock screen, as it does when this screen closes.
+  useEffect(() => {
+    const leave = () => {
+      if (!started.current || !("mediaSession" in navigator)) return;
+      started.current = false;
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = "none";
+      for (const a of ["play", "pause", "seekbackward", "seekforward", "seekto"] as const) try { navigator.mediaSession.setActionHandler(a, null); } catch { /* never set */ }
+    };
+    if (recording) { audio.current?.pause(); leave(); }
+    return leave;
+  }, [recording]);
+
+  return { ...state, ready: state.ready && !recording, playAt, toggle, skip, cycleSpeed };
 }
 
 const icon = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
