@@ -37,6 +37,8 @@ enum SelfTest {
         rec.start(1000);
         const t0 = Date.now();
         track.onmute = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'mute' });
+        track.onended = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'ended' });
+        rec.onerror = (e) => say({ at: Math.round((Date.now() - t0) / 1000), event: 'recorder ' + (e.error?.message ?? e.error?.name) });
         track.onunmute = () => say({ at: Math.round((Date.now() - t0) / 1000), event: 'unmute' });
         setInterval(() => say({ at: Math.round((Date.now() - t0) / 1000), hidden: document.hidden, muted: track.muted, state: rec.state, bytes }), 1000);
       } catch (e) { say({ error: String(e) }); }

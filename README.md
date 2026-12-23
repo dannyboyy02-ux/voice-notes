@@ -81,7 +81,7 @@ A personal iPhone home-screen web app. Record a thought or a meeting; a minute o
 ```bash
 npm run lint
 npm run typecheck
-npm test        # 215 unit tests, then 41 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
+npm test        # 226 unit tests, then 55 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
 npm run build
 ```
 
