@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { clock } from "@/lib/format";
+import { runningClock } from "@/lib/format";
 import { useRecorder } from "./RecorderProvider";
 
 const icon = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -26,11 +26,13 @@ const Mic = () => (
 export function useRecordedMs(): number {
   const { view, recording, paused } = useRecorder();
   const [now, setNow] = useState(0);
-  const running = recording && !paused;
+  const running = recording && !paused && !view?.held;
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0); // a clock that has just appeared is right at once
+    const t = setInterval(tick, 250);
+    return () => { clearTimeout(first); clearInterval(t); };
   }, [running]);
   if (!view || !recording) return 0;
   return view.activeMs + (running ? Math.max(0, now - view.at) : 0);
@@ -59,12 +61,12 @@ export default function TabBar() {
         )}
         <div className="rec-clock" data-testid="bar-timer">
           <span className="rec-dots" aria-hidden="true" />
-          <span>{paused ? "Paused" : "Recording"} · {clock(recorded)}</span>
+          <span>{paused ? "Paused" : view?.held ? "Microphone off" : "Recording"} · {runningClock(recorded)}</span>
           <span className="rec-dots" aria-hidden="true" />
         </div>
         <div className="rec-controls">
           <span className="rec-spacer" />
-          <button className={`rec-tab ${paused ? "is-paused" : "is-live"}`} onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
+          <button className={`rec-tab ${paused || view?.held ? "is-paused" : "is-live"}`} onClick={paused ? resume : pause} aria-label={paused ? "Resume recording" : "Pause recording"} data-testid="record-button">
             <Mic />
           </button>
           <button className="stop-tab" onClick={() => { void stop(); if (pathname !== "/") router.push("/"); }} aria-label="Stop recording" data-testid="stop-button">

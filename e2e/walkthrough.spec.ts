@@ -249,6 +249,8 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("player-time")).toContainText("00:10:55 /");
   await page.getByTestId("player-speed").click();
   await expect(page.getByTestId("player-speed")).toHaveText("1.25×");
+  // The phone's lock screen is given the conversation's title.
+  await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe("Call with Sam about the dock");
 
   // Naming the speakers: the transcript shows the names from then on, and the name is saved on the conversation.
   await page.getByTestId("name-speakers").click();
@@ -898,4 +900,59 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(page.getByTestId("note").filter({ hasText: "Dock repair and the 2027 budget" })).toHaveCount(1);
   await page.goto("/trash");
   await expect(page.getByTestId("trashed-merged")).toHaveCount(2);
+});
+
+test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
+  await mockBackend(page);
+  // A minute of real (silent) audio, so playback actually runs.
+  const rate = 8000, n = rate * 60, wav = Buffer.alloc(44 + n, 128);
+  wav.write("RIFF", 0); wav.writeUInt32LE(36 + n, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(n, 40);
+  await page.route("**/object/sign/audio/x**", (route) => {
+    const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers()["range"] ?? "");
+    const from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : wav.length - 1;
+    return route.fulfill({ status: m ? 206 : 200, body: wav.subarray(from, to + 1), headers: { "content-type": "audio/wav", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${from}-${to}/${wav.length}` } : {}) } });
+  });
+  // Stands in for the lock screen: keeps the buttons the app hands to the phone, so the test can press them.
+  await page.addInitScript(() => {
+    const buttons: Record<string, ((d: object) => void) | null> = {};
+    const real = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+    navigator.mediaSession.setActionHandler = (a, h) => { buttons[a] = h as never; real(a, h); };
+    (window as unknown as { buttons: unknown }).buttons = buttons;
+  });
+  const press = (action: string, d: object = {}) => page.evaluate(([a, x]) => (window as unknown as { buttons: Record<string, (d: object) => void> }).buttons[a as string](x as object), [action, d] as const);
+  const lock = () => page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title ?? null, state: navigator.mediaSession.playbackState, play: Boolean((window as unknown as { buttons: Record<string, unknown> }).buttons.play) }));
+  const at = async () => ((await page.getByTestId("player-time").textContent()) ?? "").split(" /")[0].split(":").reduce((t, x) => t * 60 + Number(x), 0);
+
+  await page.goto(`/notes/${REC.dock}`);
+  await page.getByLabel("Email").fill("daniel@example.com");
+  await page.getByLabel("Password").fill("pw");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByTestId("tab-transcript").click();
+  const toggle = page.getByTestId("player-toggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-label", "Pause");
+  await expect.poll(lock).toEqual({ title: "Call with Sam about the dock", state: "playing", play: true });
+
+  await press("seekforward");
+  await expect.poll(at).toBeGreaterThanOrEqual(15);
+  await press("seekto", { seekTime: 40 });
+  await expect.poll(at).toBeGreaterThanOrEqual(40);
+  await press("seekbackward", { seekOffset: 10 });
+  await expect.poll(at).toBeLessThan(40);
+  await press("pause");
+  await expect(toggle).toHaveAttribute("aria-label", "Play");
+  await expect.poll(async () => (await lock()).state).toBe("paused");
+  await press("play");
+  await expect(toggle).toHaveAttribute("aria-label", "Pause");
+  expect(await at()).toBeGreaterThanOrEqual(30);
+
+  // Recording takes over: the lock screen's player goes, and nothing can be played into the microphone.
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("bar-timer")).toBeVisible();
+  await expect.poll(lock).toEqual({ title: null, state: "none", play: false });
+  await page.getByRole("link").filter({ hasText: "Call with Sam about the dock" }).first().click();
+  await page.getByTestId("tab-transcript").click();
+  await expect(toggle).toBeDisabled();
+  await page.getByTestId("stop-button").click();
 });

@@ -34,7 +34,8 @@ export default function AboutPage() {
         <ul>
           <li>Tap the blue microphone to start recording, from any screen. Tap it again to pause; tap the red square to finish.</li>
           <li>Audio is saved on this phone every few seconds, so nothing is lost if the app closes. It uploads when you stop.</li>
-          <li>Keep the screen open while recording. Locking the phone or switching apps stops the recording.</li>
+          <li>To put the phone away while recording, tap <b>Pocket Screen</b>: a lock screen with the time and the recording clock, where only a touch and hold on Pause, Unlock or Stop does anything. Do not press the side button.</li>
+          <li>If you lock the phone or switch apps, iPhone decides whether the microphone stays on. If it goes off, the recording waits and carries on in the same conversation when you come back (within 10 minutes), and tells you how much was missed.</li>
           <li>A recording stopped within 2 seconds is treated as a stray tap and is not kept.</li>
           <li>After the app has been fully closed, iPhone asks for the microphone again. Leaving the app open in the background avoids the question.</li>
         </ul>
@@ -54,7 +55,7 @@ export default function AboutPage() {
       <section className="card about" data-testid="about-listening">
         <h2>Listening back and naming speakers</h2>
         <ul>
-          <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
+          <li>Tap any line of a transcript to play the audio from that moment. The line being spoken is highlighted and kept in view. While audio plays, the lock screen has play, pause and 15-second skips too. The player skips back or ahead 15 seconds and plays at 1×, 1.25×, 1.5× or 2×.</li>
           <li>Tap a speaker&apos;s name, or <b>Name speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
           <li>Names you use are given to the transcriber as words to listen for, so they are spelled right in later recordings.</li>
           <li>Tap a conversation&apos;s title to rename it. Tap a to-do or reminder to change its wording or time, or to remove it.</li>

@@ -380,8 +380,8 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
   await page.getByRole("button", { name: "Sign in" }).click();
   const button = page.getByTestId("record-button");
   const seconds = async () => {
-    const [h, m, sec] = ((await page.getByTestId("timer").textContent()) ?? "0:0:0").split(":").map(Number);
-    return h * 3600 + m * 60 + sec;
+    const [m, sec] = ((await page.getByTestId("timer").textContent()) ?? "0:0").split(":").map(Number);
+    return m * 60 + sec;
   };
 
   // Idle: no red record button on the page any more, only the blue microphone in the bar.
@@ -618,4 +618,152 @@ test("the app opens without signal, ready to record", async ({ page, context }) 
   await expect(page.getByTestId("record-button")).toBeVisible({ timeout: 20_000 });
   expect(await page.evaluate(() => fetch(`/manifest.webmanifest?offline-check=${Date.now()}`).then(() => "online", () => "offline"))).toBe("offline");
   await context.setOffline(false);
+});
+
+/** Lets a test lock the "phone": hides the page and, if asked, mutes the microphone as iPhone does. */
+async function lockablePhone(page: Page) {
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    let muted = false;
+    let hidden = false;
+    let track: MediaStreamTrack | null = null;
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await real(c);
+      track = stream.getAudioTracks()[0];
+      Object.defineProperty(track, "muted", { get: () => muted });
+      return stream;
+    };
+    Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
+    (window as unknown as { phone: unknown }).phone = {
+      hide: (h: boolean) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); },
+      mute: (m: boolean) => { muted = m; track?.dispatchEvent(new Event(m ? "mute" : "unmute")); },
+    };
+  });
+}
+type Phone = { phone: { hide: (h: boolean) => void; mute: (m: boolean) => void } };
+const phone = (page: Page, what: "hide" | "mute", on: boolean) => page.evaluate(([w, o]) => (window as unknown as Phone).phone[w as "hide" | "mute"](o as boolean), [what, on] as const);
+const seconds = async (page: Page) => ((await page.getByTestId("timer").textContent()) ?? "").split(":").reduce((t, n) => t * 60 + Number(n), 0);
+
+test("locking the phone with the microphone cut off: the same recording carries on afterwards and says what was missed", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await lockablePhone(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await page.waitForTimeout(6000);
+  await phone(page, "hide", true);
+  await phone(page, "mute", true);
+  await expect(page.getByTestId("bar-timer")).toContainText("Microphone off");
+  const before = await seconds(page);
+  await page.waitForTimeout(12_000); // well past the 4 seconds that used to end the recording
+  expect(await seconds(page)).toBe(before);
+  await phone(page, "hide", false);
+  await phone(page, "mute", false);
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("rec-message")).toContainText(/about 0:1[23] was not recorded\. It is recording again/, { timeout: 10_000 });
+  expect(await page.evaluate(() => localStorage.getItem("voice-notes-away"))).toBe("lost");
+  expect(await seconds(page)).toBeLessThan(before + 9);
+  await page.getByTestId("stop-button").click();
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  expect(mock.rows).toHaveLength(1); // one conversation, not two
+});
+
+test("locking a phone that keeps the microphone on: nothing is missed, and the hint says so", async ({ page }) => {
+  await mockBackend(page);
+  await lockablePhone(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await page.waitForTimeout(11_000);
+  await phone(page, "hide", true);
+  await page.waitForTimeout(3000);
+  await phone(page, "hide", false); // a glance, and locked again at once
+  await page.waitForTimeout(300);
+  await phone(page, "hide", true);
+  await page.waitForTimeout(9000);
+  await phone(page, "hide", false);
+  await expect(page.getByTestId("rec-message")).toContainText("Recording carried on while you were away (0:12)", { timeout: 10_000 });
+  expect(await seconds(page)).toBeGreaterThanOrEqual(23);
+  await expect(page.getByText("Recording carries on when this phone is locked")).toBeVisible();
+  await page.getByTestId("stop-button").click();
+});
+
+test("the app put to sleep without warning: the clock is corrected from the audio that arrived", async ({ page }) => {
+  await mockBackend(page);
+  await lockablePhone(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await page.waitForTimeout(11_000);
+  await phone(page, "hide", true);
+  await page.waitForTimeout(500);
+  // As if frozen for a minute: the phone's clock moves on, and no audio was made.
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
+  await phone(page, "hide", false);
+  await expect(page.getByTestId("rec-message")).toContainText(/about (0:5\d|1:0\d) was not recorded/, { timeout: 10_000 });
+  expect(await seconds(page)).toBeLessThan(30);
+  await expect(page.getByTestId("stop-button")).toBeVisible();
+  await page.getByTestId("stop-button").click();
+});
+
+test("pausing while the phone holds the microphone stays paused when it is back", async ({ page }) => {
+  await mockBackend(page);
+  await lockablePhone(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await page.waitForTimeout(3000);
+  await phone(page, "mute", true);
+  await page.getByTestId("record-button").click();
+  await phone(page, "mute", false);
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await page.getByTestId("stop-button").click();
+});
+
+test("the pocket screen ignores taps; touch and hold pauses, resumes, unlocks and stops", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await page.waitForTimeout(3000);
+  await page.getByTestId("pocket-open").click();
+  const pocket = page.getByTestId("pocket");
+  const hold = (id: string) => page.getByTestId(id).click({ delay: 1200 });
+  await expect(pocket).toBeVisible();
+  if (process.env.SHOT) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOT}/pocket.png` }); }
+
+  // Quick taps on every button, and where the app's own controls are underneath, all do nothing.
+  for (const id of ["pocket-pause", "pocket-leave", "pocket-stop"]) await page.getByTestId(id).click();
+  await expect(page.getByTestId("pocket-message")).toHaveText("Touch and hold to use a button.");
+  await page.mouse.click(195, 790);
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
+
+  await hold("pocket-pause");
+  await expect(page.getByTestId("pocket-state")).toHaveText("Paused");
+  const at = await page.getByTestId("pocket-timer").textContent();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("pocket-timer")).toHaveText(at!);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/pocket-paused.png` });
+  await hold("pocket-pause");
+  await expect(page.getByTestId("pocket-state")).toHaveText("Recording");
+
+  // Left alone it dims, as Always-On does, and a touch brightens it.
+  await expect(pocket).toHaveClass(/is-dim/, { timeout: 15_000 });
+  if (process.env.SHOT) { await page.waitForTimeout(1700); await page.screenshot({ path: `${process.env.SHOT}/pocket-dim.png` }); }
+  await page.mouse.click(195, 400);
+  await expect(pocket).not.toHaveClass(/is-dim/);
+
+  // Unlock returns to the app with the recording still going, and the screen can be opened again.
+  await hold("pocket-leave");
+  await expect(pocket).toHaveCount(0);
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await page.getByTestId("pocket-open").click();
+
+  // Stop saves and uploads, and the black screen stays up until it is unlocked.
+  await hold("pocket-stop");
+  await expect(page.getByTestId("pocket-state")).toHaveText("Recording ended");
+  await expect.poll(() => mock.rows.length, { timeout: 20_000 }).toBe(1);
+  await expect(page.getByTestId("pocket-stop")).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/pocket-ended.png` });
+  await hold("pocket-leave");
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
 });

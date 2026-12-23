@@ -140,6 +140,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       (ids, reason) => {
         const ended = !r.active && recorder.current === r;
         if (ended && reason === "quiet") setNotice(`Recording stopped by itself after ${minutesLabel(quietMs)} with no talking. Everything was saved.`);
+        if (ended && reason === "interrupted") setNotice("The phone cut the microphone off, so the recording ended there. Everything up to then was saved.");
         if (ended) {
           recorder.current = null;
           setEngaged(false);
