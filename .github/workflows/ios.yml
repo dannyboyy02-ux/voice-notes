@@ -2,6 +2,9 @@ name: iPhone app
 on:
   push:
     paths: ["ios/**", ".github/workflows/ios.yml"]
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,14 +26,21 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u
-      - name: Does the microphone stay on out of sight?
+      - name: Start a simulated iPhone
+        timeout-minutes: 8
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          xcrun simctl bootstatus "$DEVICE" -b
-          xcrun simctl list devices booted
-          APP=/tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
-          bash ios/selftest.sh "$APP" "with background audio"
-          cp -R "$APP" /tmp/Control.app
+          xcrun simctl boot "$DEVICE"
+          for i in $(seq 1 90); do xcrun simctl spawn booted launchctl print system 2>/dev/null | grep -q com.apple.springboard.services && break; sleep 4; done
+          echo "::notice title=simulator::$(xcrun simctl list devices booted | tail -1), ready after $SECONDS s"
+      - name: Does the microphone stay on out of sight?
+        timeout-minutes: 6
+        run: |
+          bash ios/selftest.sh /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app "with background audio"
+      - name: The same without background audio, for comparison
+        timeout-minutes: 6
+        run: |
+          cp -R /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app /tmp/Control.app
           /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" /tmp/Control.app/Info.plist
           codesign --force --sign - /tmp/Control.app
           bash ios/selftest.sh /tmp/Control.app "control, without background audio"

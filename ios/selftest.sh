@@ -2,15 +2,18 @@
 # Runs the app in a simulator, sends it to the background for 40 seconds and reports what the microphone did.
 # Usage: selftest.sh <VoiceNotes.app> <label>
 set -u
+# Each simulator command gets a minute at most, and says so when it is stuck.
+sim() { perl -e 'alarm 60; exec @ARGV' xcrun simctl "$@" || echo "::notice title=$LABEL::simctl $1 $2 ended with $?"; }
+LABEL="$2"
 ID=com.dannyboyy02-ux.voicenotes
-xcrun simctl uninstall booted $ID 2>/dev/null
-xcrun simctl install booted "$1"
-xcrun simctl privacy booted grant microphone $ID
-xcrun simctl launch booted $ID
+sim uninstall booted $ID
+sim install booted "$1"
+sim privacy booted grant microphone $ID
+sim launch booted $ID
 sleep 20
-xcrun simctl launch booted com.apple.Preferences
+sim launch booted com.apple.Preferences
 sleep 40
-xcrun simctl launch booted $ID
+sim launch booted $ID
 sleep 5
 LOG="$(xcrun simctl get_app_container booted $ID data)/Documents/selftest.log"
 echo "===== $2"; cat "$LOG"
