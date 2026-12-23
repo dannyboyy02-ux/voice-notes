@@ -3,22 +3,26 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { deleteRecording, restoreRecording } from "@/lib/client/recordings";
-import { duration } from "@/lib/format";
-import { STATUS_LABEL } from "@/lib/pipeline/steps";
+import { api } from "@/lib/client/supabase";
+import { dayName, duration, time } from "@/lib/format";
+import { statusLabel } from "@/lib/pipeline/steps";
 import type { Folder } from "@/lib/types";
 import { useApp } from "./AppShell";
-import ConversationMenu, { dateLabel, type ConversationRow } from "./ConversationMenu";
+import ConversationMenu, { type ConversationRow } from "./ConversationMenu";
 import SwipeToDelete from "./SwipeToDelete";
 
 export type { ConversationRow } from "./ConversationMenu";
-export const CONVERSATION_COLUMNS = "id, title, summary, started_at, duration_ms, status, part, storage_path, speakers";
+export const CONVERSATION_COLUMNS = "id, title, summary, started_at, duration_ms, status, failed_step, part, storage_path, speakers";
+
+/** A row that is not a conversation yet, such as a recording still on this phone, placed among them by its time. */
+export type ExtraRow = { key: string; startedAt: string; row: React.ReactNode };
 
 /**
- * A list of conversations. Swipe a row left to delete it; press and hold it for a closer look at it
+ * Conversations, grouped by day. Swipe a row left to delete it; press and hold it for a closer look at it
  * (when, how long, how many speakers, its summary) with Share, Copy, Move to folder, Export and Delete beneath.
  */
-export default function ConversationList({ rows, testid, showStatus = false, showFolder = true, onChanged }: { rows: ConversationRow[]; testid: string; showStatus?: boolean; /** False inside a folder, where naming the folder on every row says nothing. */ showFolder?: boolean; onChanged: () => void | Promise<void> }) {
-  const { db, trash, folders, email, notify } = useApp();
+export default function ConversationList({ rows, extra = [], showFolder = true, onChanged }: { rows: ConversationRow[]; extra?: ExtraRow[]; /** False inside a folder, where naming the folder on every row says nothing. */ showFolder?: boolean; onChanged: () => void | Promise<void> }) {
+  const { db, trash, folders, notify } = useApp();
   const [folderList, setFolderList] = useState<Folder[]>([]);
   // Goes up when the menu may have made or renamed a folder, so the names shown on rows are read again.
   const [folderTick, setFolderTick] = useState(0);
@@ -38,35 +42,55 @@ export default function ConversationList({ rows, testid, showStatus = false, sho
     else notify("Deleted");
     await onChanged();
   };
+  const retry = async (r: ConversationRow) => {
+    const res = await api<{ error?: string }>(`/api/recordings/${r.id}/action`, { action: "retry" }).catch(() => null);
+    if (res?.status !== 200) notify(`Could not try again: ${res?.data.error ?? "no connection"}`);
+    await onChanged();
+  };
 
   const folderLabel = (id: string | null | undefined) => (showFolder && id ? folderList.find((f) => f.id === id)?.name : undefined);
 
+  const conversation = (r: ConversationRow) => {
+    const busy = r.status !== "ready" && r.status !== "failed";
+    const inFolder = folderLabel(r.folder_id);
+    const title = r.title ?? (busy ? "New recording" : "Untitled recording");
+    return (
+      <SwipeToDelete key={r.id} label={r.title ?? "recording"} onLongPress={() => setOpen(r)} onDelete={() => remove(r)}>
+        <div className="with-action">
+          <Link className="item list-link" href={`/notes/${r.id}`} data-testid="note" draggable={false}>
+            <span className="item-title">{title}{r.part > 1 ? ` (part ${r.part})` : ""}</span>
+            <span className="small muted">
+              {time(r.started_at)}
+              {r.duration_ms ? ` · ${duration(r.duration_ms / 1000)}` : ""}
+              {inFolder ? <> · <span data-testid="row-folder">{inFolder}</span></> : null}
+            </span>
+            {r.status !== "ready"
+              ? <span className={`state${r.status === "failed" ? " failed" : ""}`} data-testid="upload-status">{statusLabel(r)}</span>
+              : r.summary && <span className="small muted two-line">{r.summary}</span>}
+          </Link>
+          {r.status === "failed" && <button className="btn small secondary" onClick={() => void retry(r)} data-testid="retry">Retry</button>}
+        </div>
+      </SwipeToDelete>
+    );
+  };
+
+  const all = [...extra, ...rows.map((r) => ({ key: r.id, startedAt: r.started_at, row: conversation(r) }))]
+    .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
+  const days: { name: string; rows: ExtraRow[] }[] = [];
+  for (const x of all) {
+    const name = dayName(x.startedAt);
+    if (days.at(-1)?.name === name) days.at(-1)!.rows.push(x);
+    else days.push({ name, rows: [x] });
+  }
+
   return (
     <>
-      {rows.map((r) => {
-        const title = r.title ?? "Untitled recording";
-        const inFolder = folderLabel(r.folder_id);
-        return (
-          <SwipeToDelete key={r.id} label={r.title ?? "recording"} onLongPress={() => setOpen(r)} onDelete={() => remove(r)}>
-            <Link className="item list-link" href={`/notes/${r.id}`} data-testid={testid} draggable={false}>
-              <span className="avatar small" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div>{title}{r.part > 1 ? ` (part ${r.part})` : ""}</div>
-                <div className="small muted">
-                  {dateLabel(r.started_at)}
-                  {r.duration_ms ? ` · ${duration(r.duration_ms / 1000)}` : ""}
-                  {inFolder ? <> · <span data-testid="row-folder">{inFolder}</span></> : null}
-                </div>
-                {r.summary && <div className="small muted two-line">{r.summary}</div>}
-              </div>
-              {(showStatus || r.status !== "ready") && (
-                <span className={`pill ${r.status === "ready" ? "ok" : r.status === "failed" ? "rec" : ""}`} data-testid="upload-status">{STATUS_LABEL[r.status]}</span>
-              )}
-            </Link>
-          </SwipeToDelete>
-        );
-      })}
-
+      {days.map((d) => (
+        <section className="section" key={d.name}>
+          <h2>{d.name}</h2>
+          <div className="group">{d.rows.map((x) => x.row)}</div>
+        </section>
+      ))}
       {open && (
         <ConversationMenu
           row={open}

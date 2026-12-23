@@ -274,8 +274,8 @@ describe("seamText and readPieces", () => {
   });
   it("says long gaps in hours and days", () => {
     expect(gapText(12)).toBe("12 min");
-    expect(gapText(1422)).toBe("23 h 42 m");
-    expect(gapText(120)).toBe("2 h");
+    expect(gapText(1422)).toBe("23 hr 42 min");
+    expect(gapText(120)).toBe("2 hr");
     expect(gapText(4 * 1440 + 30)).toBe("4 days");
   });
   it("reads saved pieces back and refuses anything malformed", () => {

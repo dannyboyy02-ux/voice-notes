@@ -4,11 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { checkPush, enablePush, type PushState } from "@/lib/client/push";
+import { checkPush, type PushState } from "@/lib/client/push";
 import { api, getConfig, getSupabase } from "@/lib/client/supabase";
 import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
-import TabBar from "./TabBar";
+import TabBar, { DockSlot } from "./TabBar";
 
 type App = { db: SupabaseClient; userId: string; email: string; trash: boolean; folders: boolean; merging: boolean; names: boolean; /** pyannoteAI is set up on the server. */ voiceRecognition: boolean; push: PushState; /** Null means "could not tell": what was known stays. */ setPush: (p: PushState | null) => void; refreshOverdue: () => void;
   /** A short message above the bottom bar for a few seconds, with Undo when `undo` is given. */
@@ -70,7 +70,6 @@ function Login({ db, onDone }: { db: SupabaseClient; onDone: () => void }) {
         {error && <div className="banner rec">{error}</div>}
         <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <p className="small muted">This app has one account. New sign-ups are switched off.</p>
     </main>
   );
 }
@@ -86,13 +85,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [overdue, setOverdue] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [splashDone, setSplashDone] = useState(false);
-  // The notifications warning can be put away for this visit; it returns the next time the app is opened.
-  const [pushDismissed, setPushDismissed] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string; undo?: () => unknown } | null>(null);
   const notify = useCallback((text: string, undo?: () => unknown) => setToast({ id: Date.now(), text, undo }), []);
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast((cur) => (cur?.id === toast.id ? null : cur)), toast.undo ? 6000 : 4000);
+    const t = setTimeout(() => setToast((cur) => (cur?.id === toast.id ? null : cur)), toast.undo || toast.text.length > 60 ? 7000 : 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -134,7 +132,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         return setGate({ kind: "not-owner", userId: sync.data.yourUserId ?? data.session.user.id, configured: sync.data.error === "not_owner" });
       }
       const warning = !sync
-        ? "Could not reach the server. Recording still works; uploads wait until you are back online."
+        ? "No connection. Recordings are kept on this phone and sent later."
         : sync.data.missing?.length
           ? `Setup is not finished. Missing in Vercel: ${sync.data.missing.join(", ")}`
           : sync.data.databaseReady === false
@@ -209,41 +207,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
   if (gate.kind !== "ready" || !db) return <main className="page"><p className="muted">Loading…</p></main>;
 
-  const pushMessage: Partial<Record<PushState, string>> = {
-    off: "Notifications are off, so reminders will not alert you.",
-    denied: "Notifications are blocked for this app. Allow them in iPhone Settings > Notifications > Voice Notes.",
-    "needs-install": "Add this app to your Home Screen to get reminder notifications.",
-    "not-configured": "Notifications are not set up on the server yet.",
-  };
-
   return (
     <Ctx.Provider value={{ db, userId: gate.userId, email: gate.email, trash: gate.trash, folders: gate.folders, merging: gate.merging, names: gate.names, voiceRecognition: gate.voiceRecognition, push, setPush, refreshOverdue, notify }}>
       <RecorderProvider userId={gate.userId}>
-      <div className="page">
+      <DockSlot value={slot}>
+      <main className="page">
         {gate.warning && <div className="banner rec">{gate.warning}</div>}
-        {overdue > 0 && pathname !== "/todos" && (
-          <Link href="/todos" className="banner rec" style={{ textDecoration: "none" }} data-testid="overdue-banner">
-            <span>{overdue} overdue reminder{overdue === 1 ? "" : "s"}</span><b>View</b>
-          </Link>
-        )}
-        {pushMessage[push] && !pushDismissed && (
-          <div className="banner" data-testid="push-banner">
-            <span>{pushMessage[push]}</span>
-            <span className="row">
-              {push === "off" && <button className="btn small" onClick={async () => setPush(await enablePush())}>Turn on</button>}
-              <button className="btn small secondary" onClick={() => setPushDismissed(true)} aria-label="Hide this notice">✕</button>
-            </span>
-          </div>
-        )}
         {children}
-      </div>
-      {toast && (
-        <div className="toast" role="status" data-testid="toast">
+      </main>
+      <TabBar overdue={overdue} slotRef={setSlot} toast={toast && (
+        <div className="float toast" role="status" data-testid="toast">
           <span>{toast.text}</span>
           {toast.undo && <button className="btn small" onClick={() => { const undo = toast.undo!; setToast(null); void undo(); }}>Undo</button>}
         </div>
-      )}
-      <TabBar />
+      )} />
+      </DockSlot>
       </RecorderProvider>
     </Ctx.Provider>
   );

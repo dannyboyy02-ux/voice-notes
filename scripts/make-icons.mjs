@@ -14,10 +14,10 @@ const svg = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" h
 </svg>`;
 
 const browser = await chromium.launch();
-for (const [name, size] of [["icon-192", 192], ["icon-512", 512], ["apple-touch-icon", 180]]) {
+for (const [name, size] of [["icon-192", 192], ["icon-512", 512], ["apple-touch-icon", 180], ["ios", 1024]]) {
   const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
   await page.setContent(`<body style="margin:0">${svg(size)}</body>`);
-  await page.screenshot({ path: `public/icons/${name}.png` });
+  await page.screenshot({ path: name === "ios" ? "ios/VoiceNotes/Assets.xcassets/AppIcon.appiconset/icon-1024.png" : `public/icons/${name}.png` });
   await page.close();
 }
 await browser.close();

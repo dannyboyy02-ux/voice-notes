@@ -1,7 +1,7 @@
 "use client";
-import { CHUNK_MS, PART_BYTE_CAP, TARGET_BITS_PER_SECOND, pickMimeType, secondsLeft } from "./mime";
+import { CHUNK_MS, PART_BYTE_CAP, TARGET_BITS_PER_SECOND, pickMimeType } from "./mime";
 import { runningClock } from "../format";
-import { AWAY_REPORT_MS, HOLD_LIMIT_MS, missingMs, saveAwayResult } from "./away";
+import { AWAY_REPORT_MS, HOLD_LIMIT_MS, missingMs } from "./away";
 import { QuietDetector, levelDb, warnWindowMs } from "./quiet";
 import { patchSession, putChunk, putSession, type LocalSession } from "./store";
 
@@ -18,8 +18,6 @@ export type RecorderView = {
   bytes: number; // bytes in the current part
   totalBytes: number;
   part: number;
-  secondsLeft: number | null;
-  wakeLock: "on" | "off" | "unsupported";
   notice: string | null;
   /** Seconds until the recording stops itself for lack of talking, shown only in the last stretch. Null otherwise. */
   quietStopIn: number | null;
@@ -55,6 +53,7 @@ export class Recorder {
   private earlierMs = 0;
   private audio: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
+  private samples = new Float32Array(2048);
   private quiet: QuietDetector | null = null;
   private quietTimer: ReturnType<typeof setInterval> | null = null;
   private lastHeard = 0;
@@ -88,8 +87,6 @@ export class Recorder {
       bytes: p?.bytes ?? 0,
       totalBytes: this.totalBytes,
       part: p?.session.part ?? 1,
-      secondsLeft: p ? secondsLeft(p.bytes, this.partMs(p), this.cap) : null,
-      wakeLock: !("wakeLock" in navigator) ? "unsupported" : this.wake && !this.wake.released ? "on" : "off",
       notice: this.notice,
       quietStopIn: this.quietStopIn,
       quietWatch: !this.quietStopMs ? "off" : this.analyser && this.audio?.state === "running" ? "on" : "unavailable",
@@ -120,13 +117,11 @@ export class Recorder {
   private async begin(): Promise<void> {
     // The sound meter's audio engine is made here, still inside the tap that started the recording:
     // iPhone only lets it run when it is created in response to a tap.
-    if (this.quietStopMs > 0) {
-      try {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        this.audio = Ctx ? new Ctx() : null;
-      } catch {
-        this.audio = null;
-      }
+    try {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      this.audio = Ctx ? new Ctx() : null;
+    } catch {
+      this.audio = null;
     }
     // Low-bitrate mono keeps an hour near 22 MB. The real rate is measured, not assumed.
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -145,7 +140,15 @@ export class Recorder {
     this.emit();
   }
 
-  /** Measures the sound level ten times a second (short words fall between slower checks), to stop the recording once the room has stayed quiet long enough. */
+  /** How loud it is right now, from 0 (silence) to 1. Null when nothing is being heard: paused, held, or a sleeping audio engine. */
+  level(): number | null {
+    if (!this.analyser || this.audio?.state !== "running" || this.paused || this.heldAt !== null) return null;
+    this.analyser.getFloatTimeDomainData(this.samples);
+    const db = levelDb(this.samples);
+    return db === null ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
+  }
+
+  /** Listens to the sound level, for the bars on screen and, ten times a second (short words fall between slower checks), to stop the recording once the room has stayed quiet long enough. */
   private listen() {
     if (!this.audio || !this.stream) return;
     try {
@@ -158,6 +161,7 @@ export class Recorder {
       return;
     }
     if (this.audio.state !== "running") void this.audio.resume().catch(() => {}).then(() => this.emit());
+    if (!this.quietStopMs) return;
     const samples = new Float32Array(this.analyser.fftSize);
     this.quiet = new QuietDetector(Date.now());
     this.lastHeard = Date.now();
@@ -228,7 +232,6 @@ export class Recorder {
     if (this.heldAt !== null || !this.part || this.stopping) return;
     this.heldAt = Date.now();
     this.apply();
-    this.notice = "The phone has switched the microphone off. Recording carries on by itself when it is back.";
     this.emit();
   }
 
@@ -237,7 +240,6 @@ export class Recorder {
     const ms = Date.now() - this.heldAt;
     if (ms >= HOLD_LIMIT_MS) return void this.stop("interrupted");
     this.heldAt = null;
-    this.notice = null;
     if (this.away) { this.away.heldMs += ms; this.away.resumedAt = Date.now(); }
     this.apply();
     this.emit();
@@ -307,11 +309,8 @@ export class Recorder {
     // Waiting time was never counted. Time the app spent asleep was.
     if (p.runStart !== null) p.runStart = Math.min(now, p.runStart + Math.max(0, lost - a.heldMs));
     if (lost >= HOLD_LIMIT_MS) return void this.stop("interrupted");
-    if (gone >= AWAY_REPORT_MS) {
-      saveAwayResult(lost ? "lost" : "kept");
-      this.notice = lost
-        ? `The phone switched the microphone off while you were away: about ${runningClock(lost)} was not recorded. It is recording again.`
-        : `Recording carried on while you were away (${runningClock(gone)}).`;
+    if (lost && gone >= AWAY_REPORT_MS) {
+      this.notice = `The microphone was off for about ${runningClock(lost)}. That part was not recorded.`;
     }
     this.emit();
   }
@@ -351,7 +350,7 @@ export class Recorder {
       this.lastChunkAt = Date.now();
       this.totalBytes += e.data.size;
       part.writes = part.writes.then(() => putChunk(session.id, seq, e.data)).catch(() => {
-        this.notice = "Could not save to the phone's storage. Stop and upload now.";
+        this.notice = "Could not save to this iPhone. Finish now to keep what you have.";
       });
       this.emit();
       // One file must stay under the storage cap, so a long recording rolls into a new part.
@@ -383,7 +382,6 @@ export class Recorder {
     const old = this.part!;
     await this.startPart(old.session.part + 1);
     this.apply(); // a pause that came while the new part was being opened
-    this.notice = `Part ${old.session.part} was full, so recording continued in part ${old.session.part + 1}.`;
     await this.finishPart(old);
     this.onEnded([old.session.id], "stopped");
     this.finished = this.finished.filter((id) => id !== old.session.id);
@@ -415,8 +413,8 @@ export class Recorder {
     this.emit();
     const part = this.part;
     await this.finishPart(part);
-    if (reason === "interrupted") await patchSession(part.session.id, { note: "Stopped by an interruption. Everything up to that moment was saved." });
-    if (reason === "quiet") await patchSession(part.session.id, { note: `Stopped by itself after ${minutesLabel(this.quietStopMs)} with no talking.` });
+    if (reason === "interrupted") await patchSession(part.session.id, { note: "Ended by an interruption" });
+    if (reason === "quiet") await patchSession(part.session.id, { note: `Ended after ${minutesLabel(this.quietStopMs)} of silence` });
     this.stopPulse();
     this.stopListening();
     this.part = null;

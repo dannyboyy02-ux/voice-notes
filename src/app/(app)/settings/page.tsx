@@ -3,193 +3,138 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useApp } from "@/components/AppShell";
-import VoicesSettings from "@/components/VoicesSettings";
-import { APPLE_SHORTCUT_NAME } from "@/lib/apple";
-import { enablePush } from "@/lib/client/push";
-import { api } from "@/lib/client/supabase";
+import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MoonIcon, PickIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
+import Voices from "@/components/Voices";
+import { disablePush, enablePush, type PushState } from "@/lib/client/push";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
-import { QUIET_CHOICES, readQuietMinutes, saveQuietMinutes } from "@/lib/recorder/quiet";
-import { ago, duration } from "@/lib/format";
+import { duration } from "@/lib/format";
 import type { ModelMode } from "@/lib/models";
+import { QUIET_CHOICES, readQuietMinutes, saveQuietMinutes } from "@/lib/recorder/quiet";
 
-type Status = { scheduler_last_run_at: string | null; last_tick_at: string | null; connected: boolean };
-type Usage = { seconds: number; cost: number; count: number };
-const MODES: { id: ModelMode; label: string }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "best", label: "Best" },
-  { id: "cheapest", label: "Cheapest" },
-];
-const THEMES: { id: Theme; label: string }[] = [
-  { id: "dark", label: "Dark" },
-  { id: "light", label: "Light" },
-  { id: "auto", label: "Phone" },
-];
-const PUSH_LABEL = { checking: "Checking…", on: "On", off: "Off", denied: "Blocked", unsupported: "Not supported here", "needs-install": "Needs Home Screen", "not-configured": "Not set up" };
+type Usage = { seconds: number; count: number };
+const MODES: [ModelMode, string][] = [["auto", "Automatic"], ["best", "Best"], ["cheapest", "Cheapest"]];
+const THEMES: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["auto", "Automatic"]];
+/** What is said when notifications cannot be switched here. */
+const PUSH_LABEL: Partial<Record<PushState, string>> = { denied: "Off in iPhone Settings", unsupported: "Not available", "needs-install": "Home Screen only", "not-configured": "Not set up", "iphone-app": "Home Screen icon" };
 const noSubscribe = () => () => {};
+const quietName = (m: number) => (m === 0 ? "Never" : m < 1 ? `${Math.round(m * 60)} sec` : `${m} min`);
+
+/** A setting with a few choices: the phone's own menu opens over the row. */
+function Choice({ icon, name, value, options, onPick, testid }: { icon: React.ReactNode; name: string; value: string; options: [string, string][]; onPick: (value: string) => void; testid: string }) {
+  return (
+    <div className="line choice">
+      {icon}<span>{name}</span>
+      <span className="value" aria-hidden="true">{options.find(([id]) => id === value)?.[1]}<PickIcon /></span>
+      <select value={value} onChange={(e) => onPick(e.target.value)} aria-label={name} data-testid={testid}>
+        {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
-  const { db, userId, email, trash, push, setPush } = useApp();
+  const { db, userId, email, trash, voiceRecognition, push, setPush, notify } = useApp();
   const savedTheme = useSyncExternalStore(noSubscribe, readTheme, () => "dark" as Theme);
   const savedQuiet = useSyncExternalStore(noSubscribe, readQuietMinutes, () => 10);
   const [quiet, setQuiet] = useState<number | null>(null);
   const [theme, setTheme] = useState<Theme | null>(null);
   const [mode, setMode] = useState<ModelMode>("auto");
   const [apple, setApple] = useState(false);
-  const [status, setStatus] = useState<Status | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
-  const [stale, setStale] = useState(false);
   const [inTrash, setInTrash] = useState<number | null>(null);
-  const [message, setMessage] = useState("");
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     let live = true;
     (async () => {
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-      const [s, st, u, t] = await Promise.all([
+      const [s, u, t] = await Promise.all([
         db.from("settings").select("model_mode, apple_reminders").maybeSingle(),
-        db.rpc("server_status"),
-        // Usage counts everything recorded this month, including recordings now in Trash: they were still paid for.
-        db.from("recordings").select("duration_ms, llm_cost_usd, stt_cost_usd").eq("is_test", false).gte("started_at", monthStart.toISOString()),
+        // Everything recorded this month, including recordings now in Trash: they were still paid for.
+        db.from("recordings").select("duration_ms").eq("is_test", false).gte("started_at", monthStart.toISOString()),
         trash
           ? db.from("recordings").select("id", { count: "exact", head: true }).not("deleted_at", "is", null).eq("is_test", false)
           : Promise.resolve({ count: null }),
       ]);
       if (!live) return;
       if (s.data) { setMode(s.data.model_mode); setApple(s.data.apple_reminders); }
-      const state = (st.data as Status) ?? null;
-      setStatus(state);
-      setStale(!state?.scheduler_last_run_at || Date.now() - new Date(state.scheduler_last_run_at).getTime() > 5 * 60_000);
-      const rows = u.data ?? [];
-      setUsage({
-        count: rows.length,
-        seconds: rows.reduce((n, r) => n + (r.duration_ms ?? 0) / 1000, 0),
-        cost: rows.reduce((n, r) => n + Number(r.llm_cost_usd ?? 0) + Number(r.stt_cost_usd ?? 0), 0),
-      });
+      if (u.data) setUsage({ count: u.data.length, seconds: u.data.reduce((n, r) => n + (r.duration_ms ?? 0) / 1000, 0) });
       setInTrash(t.count ?? null);
     })();
     return () => { live = false; };
   }, [db, trash]);
 
   const save = async (patch: { model_mode?: ModelMode; apple_reminders?: boolean }) => {
+    const before = { mode, apple };
     const next = { model_mode: patch.model_mode ?? mode, apple_reminders: patch.apple_reminders ?? apple };
     setMode(next.model_mode);
     setApple(next.apple_reminders);
     const { error } = await db.from("settings").upsert({ user_id: userId, ...next, updated_at: new Date().toISOString() });
-    if (error) setMessage(`Could not save: ${error.message}`);
+    if (!error) return;
+    // Not saved, so not shown as if it were.
+    setMode(before.mode);
+    setApple(before.apple);
+    notify("Could not save. Check the connection.");
   };
-  const testPush = async () => {
-    const res = await api<{ sent?: number; subscriptions?: number; errors?: string[]; error?: string }>("/api/push/test");
-    setMessage(
-      res.status !== 200 ? `Test failed: ${res.data.error ?? res.status}`
-        : res.data.sent ? "Test notification sent. It should appear in a few seconds."
-          : `Nothing was sent (${res.data.subscriptions} phone subscribed${res.data.errors?.length ? `; ${res.data.errors[0]}` : ""}).`,
-    );
+  const switchPush = async (on: boolean) => {
+    setSwitching(true);
+    const next = await (on ? enablePush() : disablePush());
+    setSwitching(false);
+    if (next) setPush(next);
+    else notify("Could not change notifications. Check the connection.");
   };
-  const currentTheme = theme ?? savedTheme;
-  const heartbeat = status?.scheduler_last_run_at;
-  // The audio meter is a rough guide: 20 hours is about what the plan expected for a heavy month.
-  const hours = (usage?.seconds ?? 0) / 3600;
+  const quietNow = quiet ?? savedQuiet;
 
   return (
     <>
-      <section style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 6 }}>
-        <div className="avatar" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</div>
-        <div data-testid="account-email">{email || "Signed in"}</div>
-      </section>
+      <div className="top"><h1>Settings</h1><Link className="btn" href="/notes" data-testid="done">Done</Link></div>
 
-      <section className="card" data-testid="usage">
-        <div className="spread"><b>This month</b><span className="small muted">{usage ? `${usage.count} recording${usage.count === 1 ? "" : "s"}` : "…"}</span></div>
-        <div className="small muted">{usage ? `${duration(usage.seconds)} of audio • about $${usage.cost.toFixed(2)} at list prices` : "Adding it up…"}</div>
-        <div className="meter"><i style={{ width: `${Math.min(100, (hours / 20) * 100)}%` }} /></div>
-      </section>
-
-      {message && <div className="banner">{message}</div>}
-
-      <div className="group-title">Preferences</div>
-      <section className="group">
-        <div className="line">
-          <span>Appearance</span>
-          <div className="seg" data-testid="theme">
-            {THEMES.map((t) => (
-              <button key={t.id} className={currentTheme === t.id ? "on" : ""} onClick={() => { applyTheme(t.id); setTheme(t.id); }}>{t.label}</button>
-            ))}
-          </div>
-        </div>
-        <div className="line">
-          <span>Notifications</span>
-          <span className="row">
-            {push === "off" && <button className="btn small" onClick={async () => setPush(await enablePush())}>Turn on</button>}
-            {push === "on" && <button className="btn small secondary" onClick={testPush}>Send a test</button>}
-            <span className={`pill ${push === "on" ? "ok" : "warn"}`} data-testid="push-state">{PUSH_LABEL[push]}</span>
+      <section className="group" data-testid="usage">
+        <div className="line" style={{ minHeight: 76 }}>
+          <div className="avatar big" aria-hidden="true">{(email[0] ?? "V").toUpperCase()}</div>
+          <span>
+            <b data-testid="account-email">{email || "Signed in"}</b><br />
+            <span className="small muted">{usage ? `${usage.count} recording${usage.count === 1 ? "" : "s"} this month${usage.count ? ` · ${duration(usage.seconds)}` : ""}` : "\u00a0"}</span>
           </span>
         </div>
-        <label className="line">
-          <span>Stop recording after quiet</span>
-          <select
-            className="select"
-            value={String(quiet ?? savedQuiet)}
-            onChange={(e) => { const m = Number(e.target.value); saveQuietMinutes(m); setQuiet(m); }}
-            data-testid="quiet-stop"
-          >
-            {/* A value set some other way (the browser tests use seconds) still shows. */}
-            {[...new Set([...QUIET_CHOICES, quiet ?? savedQuiet])].sort((a, b) => a - b).map((m) => (
-              <option key={m} value={String(m)}>{m === 0 ? "Never" : `${m < 1 ? `${Math.round(m * 60)} sec` : `${m} min`}`}</option>
-            ))}
-          </select>
-        </label>
-        <label className="line">
-          <span>Also send to Apple Reminders</span>
-          <input type="checkbox" checked={apple} onChange={(e) => save({ apple_reminders: e.target.checked })} style={{ width: 24, height: 24 }} data-testid="apple-toggle" />
-        </label>
-        {apple && (
-          <details className="note small muted">
-            <summary>How to set up the Shortcut (once)</summary>
-            <p style={{ marginTop: 6 }}>Adds a “Send to Apple Reminders” button on the To-dos tab. It needs one Shortcut, made in the Shortcuts app:</p>
-            <ol style={{ paddingLeft: "1.2em", margin: "6px 0" }}>
-              <li>New shortcut, named exactly <b>{APPLE_SHORTCUT_NAME}</b>.</li>
-              <li>Add “Get Dictionary from Input” and set its input to Shortcut Input.</li>
-              <li>Add “Repeat with Each” over that result.</li>
-              <li>Inside the repeat, add “Add New Reminder”. Set the title to Repeat Item’s <b>title</b>, notes to its <b>notes</b>, and the alert time to its <b>due</b>.</li>
-            </ol>
-            <p>Items you send are marked, with Undo. Sent items do not also alert in this app.</p>
-          </details>
-        )}
       </section>
 
-      <div className="group-title">AI</div>
-      <section className="group">
-        <div className="line">
-          <span>AI model</span>
-          <div className="seg" data-testid="model-mode">
-            {MODES.map((m) => <button key={m.id} className={mode === m.id ? "on" : ""} onClick={() => save({ model_mode: m.id })}>{m.label}</button>)}
-          </div>
+      <section className="section">
+        <h2>Recording</h2>
+        <div className="group">
+          <Choice icon={<ClockIcon />} name="Stop after silence" value={String(quietNow)} testid="quiet-stop"
+            // A value set some other way (the browser tests use seconds) still shows.
+            options={[...new Set([...QUIET_CHOICES, quietNow])].sort((a, b) => a - b).map((m) => [String(m), quietName(m)])}
+            onPick={(v) => { saveQuietMinutes(Number(v)); setQuiet(Number(v)); }} />
+          {/* On or off is decided where the server is set up, so this says which and leads to how. */}
+          <Link className="line" href="/about#voices"><WaveIcon /><span>Recognize voices</span><span className="value" data-testid="voices-state">{voiceRecognition ? "On" : "Off"}<ChevronIcon /></span></Link>
+        </div>
+      </section>
+      <Voices />
+
+      <section className="section">
+        <h2>App</h2>
+        <div className="group">
+          <Choice icon={<MoonIcon />} name="Appearance" value={theme ?? savedTheme} options={THEMES} testid="theme" onPick={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} />
+          <label className="line">
+            <BellIcon /><span>Notifications</span>
+            {push === "checking" ? null : PUSH_LABEL[push]
+              ? <span className="value" data-testid="push-state">{PUSH_LABEL[push]}</span>
+              : <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={switching} onChange={(e) => void switchPush(e.target.checked)} data-testid="push-toggle" />}
+          </label>
+          <label className="line">
+            <TodoIcon size={22} weight={1.8} /><span>Apple Reminders</span>
+            <input type="checkbox" role="switch" className="switch" checked={apple} onChange={(e) => save({ apple_reminders: e.target.checked })} data-testid="apple-toggle" />
+          </label>
+          <Choice icon={<BoltIcon size={22} weight={1.8} />} name="AI model" value={mode} options={MODES} testid="model-mode" onPick={(v) => void save({ model_mode: v as ModelMode })} />
         </div>
       </section>
 
-      <VoicesSettings />
-
-      <div className="group-title">Data</div>
       <section className="group">
-        <Link className="line" href="/trash" data-testid="trash-link">
-          <span>Trash</span>
-          <span className="muted">{!trash ? "Not switched on" : inTrash === null ? "" : inTrash === 0 ? "Empty" : `${inTrash} recording${inTrash === 1 ? "" : "s"}`} ›</span>
-        </Link>
-        <div className="line"><span>Delete audio after</span><span className="muted">30 days</span></div>
-        <div className="line">
-          <span>Server last checked in</span>
-          <span className={`pill ${stale ? "warn" : "ok"}`} data-testid="heartbeat">{ago(heartbeat)}</span>
-        </div>
-        {stale && <div className="note small muted">The scheduler runs every minute. If this stays old, the database may be paused or the setup script has not been run.</div>}
+        <Link className="line" href="/trash" data-testid="trash-link"><TrashIcon /><span>Trash</span><span className="value">{inTrash || ""}<ChevronIcon /></span></Link>
+        <Link className="line" href="/about" data-testid="about-link"><InfoIcon /><span>About</span><span className="value"><ChevronIcon /></span></Link>
       </section>
-
-      <div className="group-title">About</div>
-      <section className="group">
-        <Link className="line" href="/about" data-testid="about-link"><span>How it works</span><span className="muted">›</span></Link>
-        <Link className="line" href="/phone-check"><span>Phone check</span><span className="muted">›</span></Link>
-        <button className="line" style={{ width: "100%", background: "none", border: 0, cursor: "pointer", color: "var(--rec)", font: "inherit" }} onClick={async () => { await db.auth.signOut(); window.location.reload(); }}>
-          Sign out
-        </button>
-      </section>
+      <button className="btn secondary" style={{ color: "var(--rec)", background: "var(--surface)" }} onClick={async () => { await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
     </>
   );
 }

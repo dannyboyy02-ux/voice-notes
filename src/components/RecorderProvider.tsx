@@ -2,9 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { readQuietMinutes } from "@/lib/recorder/quiet";
-import { Recorder, minutesLabel, type RecorderView } from "@/lib/recorder/recorder";
+import { Recorder, minutesLabel, type EndReason, type RecorderView } from "@/lib/recorder/recorder";
 import { SafariEnd } from "@/lib/recorder/link";
 import { LockBand } from "@/lib/recorder/lock-band";
+import { hasNativeRecorder, NativeRecorder, type NativeStatus } from "@/lib/recorder/native";
 import { audioKind, importProblem, importStartedAt } from "@/lib/import";
 import { deleteSession, getSession, listSessions, putChunk, putSession, type LocalSession } from "@/lib/recorder/store";
 import { holdRecordingLock, onTabMessage, passLink, recordingElsewhere, whileUploading } from "@/lib/recorder/tabs";
@@ -29,8 +30,13 @@ type RecorderApi = {
   safariFailed: boolean;
   /** Opened by the Home Screen app to record: starting by itself, or in need of a tap after all. */
   handed: "no" | "starting" | "tap";
-  /** Which half of a shared recording this window is: the app that shows it, or the Safari tab that makes it. */
-  shared: "app" | "safari" | null;
+  /** The recording fills the screen. Closed, it carries on as a strip above the bottom bar. */
+  filling: boolean;
+  setOpen: (open: boolean) => void;
+  /** How loud it is right now, 0 to 1. Null when that is not known here (paused, or recorded in Safari). */
+  level: () => number | null;
+  /** Puts away the message on screen. */
+  dismiss: () => void;
   /** Records in this window from now on, without going to Safari. */
   startHere: () => Promise<void>;
   pause: () => void;
@@ -78,8 +84,8 @@ function audioDurationMs(file: File): Promise<number | null> {
 
 /** Owns the recorder, so the tab bar can control it and a recording carries on whichever screen is showing. */
 export default function RecorderProvider({ userId, children }: { userId: string; children: React.ReactNode }) {
-  const recorder = useRef<Recorder | null>(null);
-  const uploading = useRef(new Set<string>());
+  const recorder = useRef<Recorder | NativeRecorder | null>(null);
+  const uploading = useRef(new Map<string, Promise<void>>());
   const [view, setView] = useState<RecorderView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -96,7 +102,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const { remote, handOver, ask, forget } = useSafariRecording(setNotice, arrived);
   /** In Safari: the link to the app that opened this tab. */
   const appLink = useRef<SafariEnd | null>(null);
-  const [linked, setLinked] = useState(false);
+  const [open, setOpen] = useState(false);
   const band = useRef<LockBand | null>(null);
   const safariCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -108,18 +114,22 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     setLocal(sessions);
   }, []);
 
-  const upload = useCallback(async (id: string) => {
-    if (uploading.current.has(id)) return;
-    uploading.current.add(id);
-    try {
-      await whileUploading(id, () => uploadSession(id, (f) => setProgress((p) => ({ ...p, [id]: f }))));
-    } catch {
-      // The session keeps its audio and shows the reason with an Upload button.
-    } finally {
-      uploading.current.delete(id);
-      await refreshLocal();
-      setChanged((n) => n + 1);
-    }
+  const upload = useCallback((id: string): Promise<void> => {
+    const running = uploading.current.get(id);
+    if (running) return running;
+    const send = (async () => {
+      try {
+        await whileUploading(id, () => uploadSession(id, (f) => setProgress((p) => ({ ...p, [id]: f }))));
+      } catch {
+        // The session keeps its audio and shows the reason with an Upload button.
+      } finally {
+        uploading.current.delete(id);
+        await refreshLocal();
+        setChanged((n) => n + 1);
+      }
+    })();
+    uploading.current.set(id, send);
+    return send;
   }, [refreshLocal]);
 
   const importFile = useCallback(async (file: File, folderId?: string): Promise<string | null> => {
@@ -173,7 +183,6 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const linkTo = useCallback((id: string) => {
     appLink.current?.close();
     appLink.current = new SafariEnd(id, (what) => void recorder.current?.[what]());
-    setLinked(true);
   }, []);
   useEffect(() => () => appLink.current?.close(), []);
   useEffect(() => onTabMessage(
@@ -192,13 +201,13 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     return () => { document.removeEventListener("visibilitychange", onHide); clearTimeout(safariCheck.current); };
   }, []);
 
-  /** Answers whether a recording is now running. */
-  const begin = useCallback(async (): Promise<boolean> => {
+  /** Answers whether a recording is now running. With `attach`, takes up the one the iPhone app already has. */
+  const begin = useCallback(async (attach = false): Promise<boolean> => {
     // One recorder at a time: a tap while the last recording is still saving is ignored.
     if (recorder.current) return false;
     // iPhone gives the microphone to one tab at a time, so starting here would cut the other recording off.
     if (elsewhereNow.current) {
-      setNotice("Another tab is already recording. Finish that one first.");
+      setNotice("Already recording in another tab.");
       return false;
     }
     setError("");
@@ -206,81 +215,99 @@ export default function RecorderProvider({ userId, children }: { userId: string;
     setSafariFailed(false);
     if (recordsInSafari() && !stayHere.current) {
       openSafari(handOver());
+      setOpen(true); // so the recording fills the screen on coming back
       clearTimeout(safariCheck.current);
       safariCheck.current = setTimeout(() => setSafariFailed(true), 3000);
       return false;
     }
     setEngaged(true);
+    if (!attach) setOpen(true);
+    const native = hasNativeRecorder();
     const lockBand = new LockBand({ pause: () => recorder.current?.pause(), resume: () => recorder.current?.resume() });
     band.current?.end(); // one still up while the last recording is being sent
     band.current = lockBand;
-    lockBand.begin();
+    if (!native) lockBand.begin(); // the iPhone app has a band of its own
     const letGo = holdRecordingLock();
     // Updates are accepted only from the recorder that is current, so a late message from a
     // recording that has just ended can never disturb the next one.
     // Read at the start of each recording, so a change in Settings applies to the next one.
     const quietMs = readQuietMinutes() * 60_000;
-    const r: Recorder = new Recorder(
-      userId,
-      (v) => {
-        if (recorder.current !== r) return;
-        setView(v);
-        if (v.recording) {
-          lockBand.show(v);
-          appLink.current?.tell({ kind: "recording", view: v });
-        } else if (appLink.current) lockBand.saving();
-        else lockBand.end();
-      },
-      (ids, reason) => {
-        const ended = !r.active && recorder.current === r;
-        if (ended && reason === "quiet") setNotice(`Recording stopped by itself after ${minutesLabel(quietMs)} with no talking. Everything was saved.`);
-        if (ended && reason === "interrupted") setNotice("The phone cut the microphone off, so the recording ended there. Everything up to then was saved.");
-        if (ended) {
-          recorder.current = null;
-          setEngaged(false);
+    const onView = (v: RecorderView) => {
+      if (recorder.current !== r) return;
+      setView(v);
+      if (v.recording) {
+        lockBand.show(v);
+        appLink.current?.tell({ kind: "recording", view: v });
+        return;
+      }
+      setOpen(false);
+      if (appLink.current) lockBand.saving();
+      else lockBand.end();
+    };
+    /** Resolves once everything has been sent, or could not be. */
+    const onEnded = async (ids: string[], reason: EndReason): Promise<void> => {
+      const ended = !r.active && recorder.current === r;
+      if (ended && reason === "quiet") setNotice(`Saved. Recording ended after ${minutesLabel(quietMs)} of silence.`);
+      if (ended && reason === "interrupted") setNotice("Saved. The microphone was cut off, so the recording ended there.");
+      if (ended) {
+        recorder.current = null;
+        setEngaged(false);
+      }
+      let keep = ids;
+      // The whole recording, in one part, over almost as soon as it began: a stray tap, not a thought.
+      if (ended && ids.length === 1) {
+        const s = await getSession(ids[0]).catch(() => undefined);
+        if (s && s.part === 1 && s.durationMs !== null && s.durationMs < SHORTEST_KEPT_MS) {
+          await deleteSession(s.id).catch(() => {});
+          keep = [];
+          setNotice("Under 2 seconds, so nothing was saved.");
         }
-        void (async () => {
-          let keep = ids;
-          // The whole recording, in one part, over almost as soon as it began: a stray tap, not a thought.
-          if (ended && ids.length === 1) {
-            const s = await getSession(ids[0]).catch(() => undefined);
-            if (s && s.part === 1 && s.durationMs !== null && s.durationMs < SHORTEST_KEPT_MS) {
-              await deleteSession(s.id).catch(() => {});
-              keep = [];
-              setNotice("That was under 2 seconds, so nothing was saved.");
-            }
-          }
-          const sent = keep.map((id) => upload(id));
-          if (ended && keep.length) appLink.current?.tell({ kind: "sending" });
-          // Other tabs look at what is left on the phone from here on, so a stray tap is already gone by now.
-          if (ended) letGo();
-          await refreshLocal();
-          setChanged((n) => n + 1);
-          if (!ended) return;
-          await Promise.all(sent);
-          const left = await Promise.all(keep.map((id) => getSession(id).catch(() => undefined)));
-          if (!recorder.current) appLink.current?.tell({ kind: left.some(Boolean) ? "unsent" : "done" });
-          lockBand.end();
-        })();
-      },
-      undefined,
-      quietMs,
-    );
+      }
+      const sent = keep.map((id) => upload(id));
+      if (ended && keep.length) appLink.current?.tell({ kind: "sending" });
+      // Other tabs look at what is left on the phone from here on, so a stray tap is already gone by now.
+      if (ended) letGo();
+      await refreshLocal();
+      setChanged((n) => n + 1);
+      if (!ended) return;
+      await Promise.all(sent);
+      const left = await Promise.all(keep.map((id) => getSession(id).catch(() => undefined)));
+      if (!recorder.current) appLink.current?.tell({ kind: left.some(Boolean) ? "unsent" : "done" });
+      lockBand.end();
+    };
+    const r: Recorder | NativeRecorder = native ? new NativeRecorder(userId, onView, onEnded, quietMs) : new Recorder(userId, onView, onEnded, undefined, quietMs);
     recorder.current = r;
     try {
-      await r.start();
+      await (attach && r instanceof NativeRecorder ? r.attach() : r.start());
       return true;
     } catch (e) {
       lockBand.end();
       letGo();
       if (recorder.current === r) recorder.current = null;
       setEngaged(false);
+      setOpen(false);
+      if (attach) return false;
       const name = (e as Error).name;
-      setError(name === "NotAllowedError" ? "Microphone access was refused. Allow it in Settings > Voice Notes." : `Could not start: ${(e as Error).message}`);
+      setError(name === "NotAllowedError" ? "The microphone is not allowed. Turn it on in Settings > Voice Notes." : `Could not start: ${(e as Error).message}`);
       return false;
     }
   }, [userId, refreshLocal, upload, handOver]);
   const start = useCallback(async () => { setHanded("no"); await begin(); }, [begin]);
+
+  // The iPhone app records by itself. It reports here, and has this page collect and send what was finished on the lock screen.
+  useEffect(() => {
+    if (!hasNativeRecorder()) return;
+    const w = window as unknown as { voiceNotes?: { heard: (s: NativeStatus) => void; collect: () => Promise<void> } };
+    const native = () => (recorder.current instanceof NativeRecorder ? recorder.current : null);
+    const takeUp = async () => { if (!recorder.current && await NativeRecorder.waiting()) await begin(true); };
+    w.voiceNotes = {
+      heard: (s) => { if (native()) native()!.heard(s); else if (s.phase !== "idle") void takeUp(); },
+      // The app keeps iPhone from stopping this page until the recording has been sent.
+      collect: async () => { await (native() ? native()!.collect().catch(() => {}) : takeUp()); },
+    };
+    void takeUp().catch(() => {});
+    return () => { delete w.voiceNotes; };
+  }, [begin]);
 
   // Safari opened by the Home Screen app: the tap on the microphone was made there, so start at once.
   useEffect(() => {
@@ -298,8 +325,9 @@ export default function RecorderProvider({ userId, children }: { userId: string;
       }
       if (id) linkTo(id);
       setHanded("starting");
+      setOpen(true);
       const running = await begin();
-      if (!running) setError("");
+      if (!running) { setError(""); setOpen(true); }
       setHanded(running ? "no" : "tap");
     };
     document.addEventListener("visibilitychange", go);
@@ -314,6 +342,8 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const pause = useCallback(() => recorder.current?.pause(), []);
   const resume = useCallback(() => recorder.current?.resume(), []);
   const keepGoing = useCallback(() => recorder.current?.keepGoing(), []);
+  const level = useCallback(() => recorder.current?.level() ?? null, []);
+  const dismiss = useCallback(() => { setError(""); setNotice(""); setSafariFailed(false); }, []);
 
   // A recording in Safari looks and works here just like one made here.
   const shown = remote ?? view;
@@ -323,7 +353,7 @@ export default function RecorderProvider({ userId, children }: { userId: string;
   const active = shown?.recording ?? false;
 
   return (
-    <Ctx.Provider value={{ view: shown, recording: active, paused: shown?.paused ?? false, engaged: engaged || !!remote, shared: remote ? "app" : linked ? "safari" : null, elsewhere, error, notice, start, safariFailed, handed, startHere, ...controls, local, progress, upload, refreshLocal, importFile, changed }}>
+    <Ctx.Provider value={{ view: shown, recording: active, paused: shown?.paused ?? false, engaged: engaged || !!remote, filling: open && (active || engaged || !!remote || handed !== "no"), setOpen, level, dismiss, elsewhere, error, notice, start, safariFailed, handed, startHere, ...controls, local, progress, upload, refreshLocal, importFile, changed }}>
       {children}
     </Ctx.Provider>
   );

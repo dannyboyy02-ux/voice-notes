@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { clearSearches, keepSearch, loadSearches } from "@/lib/client/searches";
-import { shortDay, stamp } from "@/lib/format";
+import { dayName, runningClock } from "@/lib/format";
 import { useApp } from "./AppShell";
+import { ClockIcon } from "./icons";
 
 type Hit = { recording_id: string; title: string | null; started_at: string; kind: string; at_ms: number | null; snippet: string };
 
-const KIND: Record<string, string> = { summary: "Summary", transcript: "Transcript", todo: "To-do", reminder: "Reminder" };
+const KIND: Record<string, string> = { summary: "Summary", transcript: "Transcript", todo: "To-Do", reminder: "Reminder" };
 
 /** The search function marks matches with [[ ]]. Rendered as text, so transcript content can never inject markup. */
 function Snippet({ text }: { text: string }) {
@@ -82,45 +83,44 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
             type="search"
             enterKeyHint="search"
             autoFocus
-            placeholder={folder ? `Search in ${folder.name}` : "Search everything you said"}
-            aria-label={folder ? `Search in ${folder.name}` : "Search everything you said"}
+            placeholder={folder ? `Search ${folder.name}` : "Search"}
+            aria-label={folder ? `Search in ${folder.name}` : "Search notes"}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") close(); }}
             data-testid="search"
           />
-          <button type="button" className="btn small secondary" onClick={close}>Cancel</button>
+          <button type="button" className="text-btn" onClick={close}>Cancel</button>
         </form>
 
         {hits ? (
-          <section className="card">
-            <div className="label">{hits.length} result{hits.length === 1 ? "" : "s"}</div>
-            {hits.map((h, i) => (
-              <Link key={i} className="item list-link" href={`/notes/${h.recording_id}${h.at_ms !== null ? `?t=${h.at_ms}` : ""}`} onClick={() => keepSearch(query)} data-testid="hit">
-                <div>
-                  <div className="small muted">{h.title ?? "Untitled recording"} • {shortDay(h.started_at)} • {KIND[h.kind] ?? h.kind}{h.at_ms !== null ? ` at ${stamp(h.at_ms)}` : ""}</div>
-                  <div><Snippet text={h.snippet} /></div>
-                </div>
-              </Link>
-            ))}
-            {hits.length === 0 && <p className="muted">{folder ? "No matches in this folder." : "No matches."}</p>}
-            {partial && <div className="small muted" data-testid="search-partial">Only the strongest matches were checked, so some in this folder may be missing. Run the newest supabase/setup.sql once to search folders in full.</div>}
+          <section className="section">
+            <h2>{hits.length === 0 ? "No results" : `${hits.length} result${hits.length === 1 ? "" : "s"}`}</h2>
+            {hits.length > 0 && (
+              <div className="group">
+                {hits.map((h, i) => (
+                  <Link key={i} className="item list-link" href={`/notes/${h.recording_id}${h.at_ms !== null ? `?t=${h.at_ms}` : ""}`} onClick={() => keepSearch(query)} data-testid="hit">
+                    <span className="item-title">{h.title ?? "Untitled recording"}</span>
+                    <span className="small muted">{dayName(h.started_at)} · {KIND[h.kind] ?? h.kind}{h.at_ms !== null ? ` · ${runningClock(h.at_ms)}` : ""}</span>
+                    <span className="small"><Snippet text={h.snippet} /></span>
+                  </Link>
+                ))}
+              </div>
+            )}
+            {partial && <p className="small muted" style={{ padding: "0 16px" }} data-testid="search-partial">Some matches in this folder may be missing. The database needs its update.</p>}
           </section>
-        ) : recent.length > 0 ? (
-          <section className="card">
-            <div className="spread">
-              <span className="label">Recent searches</span>
-              <button className="btn small secondary" onClick={() => setRecent(clearSearches())}>Clear</button>
+        ) : recent.length > 0 && (
+          <section className="section">
+            <div className="spread" style={{ padding: "0 12px 0 16px" }}>
+              <h2 className="label">Recent</h2>
+              <button className="text-btn" onClick={() => setRecent(clearSearches())}>Clear</button>
             </div>
-            <div>
+            <div className="group">
               {recent.map((s) => (
-                <button key={s} className="recent-search" onClick={() => setQuery(s)} data-testid="recent-search">{s}</button>
+                <button key={s} className="line" onClick={() => setQuery(s)} data-testid="recent-search"><ClockIcon /><span>{s}</span></button>
               ))}
             </div>
-            <div className="small muted">Kept on this phone only.</div>
           </section>
-        ) : (
-          <p className="muted">{folder ? "Searches the summaries, transcripts, to-dos and reminders in this folder." : "Searches your summaries, transcripts, to-dos and reminders."}</p>
         )}
       </div>
     </div>

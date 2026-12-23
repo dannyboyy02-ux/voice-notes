@@ -67,10 +67,15 @@ export function redoPatch() {
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  uploaded: "Uploaded, waiting",
-  transcribing: "Transcribing",
-  transcribed: "Transcribed, waiting",
-  extracting: "Finding to-dos",
+  uploaded: "Writing the transcript…",
+  transcribing: "Writing the transcript…",
+  transcribed: "Writing the summary…",
+  extracting: "Writing the summary…",
   ready: "Ready",
   failed: "Failed",
 };
+/** What a recording is doing, or which part of it did not work. */
+export function statusLabel(r: { status: Status; failed_step?: string | null }): string {
+  if (r.status !== "failed") return STATUS_LABEL[r.status];
+  return r.failed_step === "extracting" ? "Summary failed" : "Transcript failed";
+}

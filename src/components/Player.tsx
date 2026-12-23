@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { clock } from "@/lib/format";
+import { runningClock } from "@/lib/format";
+import { Ahead15Icon, Back15Icon, PauseIcon, PlayIcon } from "./icons";
 import { locate, nextSpeed, toTimeline, type Source } from "@/lib/playback";
 
 export type PlayerState = { ready: boolean; missing: boolean; playing: boolean; ms: number; speed: number };
@@ -145,39 +146,33 @@ export function usePlayer(sources: Source[], sign: (recordingId: string) => Prom
   return { ...state, ready: state.ready && !recording, playAt, toggle, skip, cycleSpeed };
 }
 
-const icon = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
-/** The bar pinned at the top of a conversation: skip back, play/pause, skip ahead, time, speed, and a scrubber. */
+
+/** Floats above the bottom bar: play, back and ahead 15 seconds, where it is, and speed. */
 export function PlayerBar({ player, totalMs }: { player: PlayerApi; totalMs: number }) {
   if (player.missing) return null;
+  const at = Math.min(player.ms, totalMs);
   return (
-    <div className="player" role="group" aria-label="Audio" data-testid="player">
-      <div className="player-row">
-        <button className="icon-btn" onClick={() => player.skip(-15_000)} disabled={!player.ready} aria-label="Back 15 seconds">
-          <svg {...icon}><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><text x="12" y="15.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none">15</text></svg>
-        </button>
-        <button className="icon-btn play" onClick={player.toggle} disabled={!player.ready} aria-label={player.playing ? "Pause" : "Play"} data-testid="player-toggle">
-          {player.playing
-            ? <svg {...icon}><path d="M8 5v14M16 5v14" /></svg>
-            : <svg {...icon}><path d="M7 4l13 8-13 8z" fill="currentColor" /></svg>}
-        </button>
-        <button className="icon-btn" onClick={() => player.skip(15_000)} disabled={!player.ready} aria-label="Ahead 15 seconds">
-          <svg {...icon}><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 4v5h-5" /><text x="12" y="15.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none">15</text></svg>
-        </button>
-        <span className="player-time small" data-testid="player-time">{clock(player.ms)} / {clock(totalMs)}</span>
-        <button className="btn small secondary player-speed" onClick={player.cycleSpeed} aria-label={`Speed ${player.speed} times`} data-testid="player-speed">{player.speed}×</button>
-      </div>
+    <div className="player glass" role="group" aria-label="Audio" data-testid="player">
+      <button className="play" onClick={player.toggle} disabled={!player.ready} aria-label={player.playing ? "Pause" : "Play"} data-testid="player-toggle">{player.playing ? <PauseIcon size={20} /> : <PlayIcon />}</button>
+      <button onClick={() => player.skip(-15_000)} disabled={!player.ready} aria-label="Back 15 seconds"><Back15Icon /></button>
+      <div className="player-middle">
       <input
         className="player-scrub"
         type="range"
         min={0}
         max={Math.max(1, totalMs)}
         step={1000}
-        value={Math.min(player.ms, totalMs)}
+        value={at}
+        style={{ "--done": `${totalMs ? (at / totalMs) * 100 : 0}%` } as React.CSSProperties}
         onChange={(e) => player.playAt(Number(e.target.value))}
         disabled={!player.ready}
         aria-label="Position"
       />
+      <div className="player-time" data-testid="player-time"><span>{runningClock(at)}</span><span>{runningClock(totalMs)}</span></div>
+      </div>
+      <button onClick={() => player.skip(15_000)} disabled={!player.ready} aria-label="Ahead 15 seconds"><Ahead15Icon /></button>
+      <button className="player-speed" onClick={player.cycleSpeed} aria-label={`Speed ${player.speed} times`} data-testid="player-speed">{player.speed}×</button>
     </div>
   );
 }

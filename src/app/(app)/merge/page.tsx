@@ -6,6 +6,7 @@ import { useApp } from "@/components/AppShell";
 import { dateLabel } from "@/components/ConversationMenu";
 import { api } from "@/lib/client/supabase";
 import { duration } from "@/lib/format";
+import { BackIcon, UpIcon } from "@/components/icons";
 import { MAX_MERGE, type AudioPiece, type PlanSegment } from "@/lib/merge";
 
 type Candidate = { id: string; title: string | null; started_at: string; duration_ms: number | null };
@@ -20,13 +21,13 @@ const length = (ms: number | null) => (ms ? duration(ms / 1000) : "");
 function seamLine(s: PlanSegment): string {
   if (s.seam.kind === "first") return "First";
   if (s.seam.kind === "gap") {
-    if (s.seam.gap_ms === null) return "Placed after the one above";
+    if (s.seam.gap_ms === null) return "After the one above";
     const min = Math.round(s.seam.gap_ms / 60000);
-    return min < 1 ? "Begins straight after the one above" : `Begins ${duration(s.seam.gap_ms / 1000)} after the one above ended`;
+    return min < 1 ? "Straight after the one above" : `${duration(s.seam.gap_ms / 1000)} after the one above`;
   }
-  if (s.seam.contained) return "Everything in it is already in the one above";
+  if (s.seam.contained) return "All of it is already in the one above";
   const lines = s.seam.dropped;
-  return `Overlaps the one above${s.seam.by === "clock" ? " by a moment" : ""}: ${lines} line${lines === 1 ? "" : "s"} heard in both ${lines === 1 ? "is" : "are"} kept once`;
+  return `Overlaps the one above${s.seam.by === "clock" ? " by a moment" : ""} · ${lines} shared line${lines === 1 ? "" : "s"} kept once`;
 }
 
 /**
@@ -71,7 +72,7 @@ function Merge() {
     setStep("preview");
   }, [picked]);
 
-  if (!candidates) return <p className="muted">Loading…</p>;
+  if (!candidates) return null;
   const baseRow = candidates.find((c) => c.id === base);
   const anchor = Date.parse(baseRow?.started_at ?? candidates[0]?.started_at ?? "1970-01-01T00:00:00Z");
   // The likeliest partners first: the conversations recorded closest in time.
@@ -81,18 +82,18 @@ function Merge() {
   if (step === "pick") {
     return (
       <>
-        <div className="spread"><h1>Merge</h1><button className="btn small secondary" onClick={() => router.back()}>Cancel</button></div>
+        <div className="top"><button className="icon-btn glass" onClick={() => router.back()} aria-label="Back" data-testid="back"><BackIcon /></button></div>
+        <h1>Merge</h1>
         {baseRow && (
-          <section className="card">
-            <div className="label">Starting with</div>
-            <div><b>{nameOf(baseRow)}</b></div>
+          <section className="card" style={{ gap: 2 }}>
+            <b>{nameOf(baseRow)}</b>
             <div className="small muted">{dateLabel(baseRow.started_at)}{baseRow.duration_ms ? ` · ${length(baseRow.duration_ms)}` : ""}</div>
           </section>
         )}
-        <section className="card">
-          <div className="label">Merge with</div>
-          {others.length === 0 && <p className="muted">There are no other finished conversations to merge with.</p>}
-          {others.map((c) => {
+        <section className="section">
+          <h2>{baseRow ? "With" : "Conversations"}</h2>
+          {others.length === 0 && <p className="muted" style={{ padding: "0 16px" }}>No other conversations</p>}
+          {others.length > 0 && <div className="group">{others.map((c) => {
             const on = picked.includes(c.id);
             return (
               <label className="item" key={c.id} data-testid="merge-candidate">
@@ -103,11 +104,11 @@ function Merge() {
                 </div>
               </label>
             );
-          })}
+          })}</div>}
         </section>
         {problem && <div className="banner rec">{problem}</div>}
         <button className="btn" disabled={picked.length < 2 || busy} onClick={() => { setOrder(undefined); setSpeakers({}); void load({ speakers: {} }); }} data-testid="merge-preview">
-          {busy ? "Working it out…" : picked.length < 2 ? "Pick at least one more" : `Preview merging ${picked.length}`}
+          {busy ? "Comparing…" : "Next"}
         </button>
       </>
     );
@@ -139,9 +140,10 @@ function Merge() {
 
   return (
     <>
-      <div className="spread"><h1>Merge {segs.length}</h1><button className="btn small secondary" onClick={() => setStep("pick")}>Back</button></div>
+      <div className="top"><button className="icon-btn glass" onClick={() => setStep("pick")} aria-label="Back" data-testid="back"><BackIcon /></button></div>
+      <h1>Merge {segs.length}</h1>
       <p className="small muted" data-testid="merge-summary">
-        One conversation of {duration(plan!.duration_ms / 1000)} and {plan!.lines} lines, with {plan!.speakers} speaker{plan!.speakers === 1 ? "" : "s"}. Claude then writes one title and summary. The originals go to Trash, where they can be restored for 30 days.
+        {duration(plan!.duration_ms / 1000)} · {plan!.lines} lines · {plan!.speakers} speaker{plan!.speakers === 1 ? "" : "s"}
       </p>
       {plan!.warnings.map((w) => <div className="banner" key={w} data-testid="merge-warning">{w}</div>)}
 
@@ -156,8 +158,8 @@ function Merge() {
                 <div className="small muted">{dateLabel(s.started_at)}{s.duration_ms ? ` · ${length(s.duration_ms)}` : ""}</div>
               </div>
               <span className="row">
-                <button className="btn small secondary" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${nameOf(s)} up`}>↑</button>
-                <button className="btn small secondary" disabled={busy || i === segs.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${nameOf(s)} down`}>↓</button>
+                <button className="icon-btn" style={{ border: 0, background: "var(--surface-2)" }} disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${nameOf(s)} up`}><UpIcon /></button>
+                <button className="icon-btn" style={{ border: 0, background: "var(--surface-2)", transform: "scaleY(-1)" }} disabled={busy || i === segs.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${nameOf(s)} down`}><UpIcon /></button>
               </span>
             </div>
             {i > 0 && <div className={`small ${s.seam.kind === "overlap" ? "" : "muted"}`} data-testid="merge-seam">{seamLine(s)}</div>}
@@ -169,7 +171,7 @@ function Merge() {
                   return (
                     <div key={p.label} data-testid="merge-speaker">
                       <div className="spread">
-                        <span>{plan!.names?.[s.id]?.[p.label] ?? `Speaker ${p.label}`} here</span>
+                        <span>{plan!.names?.[s.id]?.[p.label] ?? `Speaker ${p.label}`}</span>
                         <select className="select" value={chosen} disabled={busy} onChange={(e) => match(s.id, p.label, e.target.value)} aria-label={`Speaker ${p.label} in ${nameOf(s)}`}>
                           <option value="">{chosen ? "Someone new" : `Someone new (${p.as})`}</option>
                           {earlier.map((a) => <option key={a} value={a}>Same as Speaker {a}</option>)}
@@ -188,13 +190,13 @@ function Merge() {
         );
       })}
 
-      {!plan!.databaseReady && <div className="banner rec" data-testid="merge-db">The database needs its update before conversations can be merged. The preview above is still accurate.</div>}
+      {!plan!.databaseReady && <div className="banner rec" data-testid="merge-db">The database needs its update before conversations can be merged</div>}
       {problem && <div className="banner rec">{problem}</div>}
-      <button className="btn" disabled={busy || !plan!.databaseReady} onClick={commit} data-testid="merge-commit">{busy ? "Merging…" : `Merge ${segs.length} conversations`}</button>
+      <button className="btn" disabled={busy || !plan!.databaseReady} onClick={commit} data-testid="merge-commit">{busy ? "Merging…" : "Merge"}</button>
     </>
   );
 }
 
 export default function MergePage() {
-  return <Suspense fallback={<p className="muted">Loading…</p>}><Merge /></Suspense>;
+  return <Suspense><Merge /></Suspense>;
 }

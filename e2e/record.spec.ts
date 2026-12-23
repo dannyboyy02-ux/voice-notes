@@ -132,7 +132,7 @@ test("records with a fake microphone and reaches uploaded", async ({ page }) => 
   await expect(button).toHaveAttribute("aria-label", "Pause recording");
 
   // Chunks are written to on-phone storage while recording, before anything is uploaded.
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
   const whileRecording = await page.evaluate(
     () => new Promise<{ chunks: number; state: string }>((resolve, reject) => {
       const open = indexedDB.open("voice-notes");
@@ -152,7 +152,7 @@ test("records with a fake microphone and reaches uploaded", async ({ page }) => 
   await page.getByTestId("stop-button").click();
 
   // The recording appears with the server status "uploaded".
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
   const row = mock.rows[0] as { id: string; status: string; bytes: number; storage_path: string; time_zone: string; user_id: string; mime_type: string };
   expect(row.status).toBe("uploaded");
@@ -195,7 +195,7 @@ test("keeps the audio on the phone when the upload fails, and recovers on reopen
   await page.getByRole("button", { name: "Sign in" }).click();
   const button = page.getByTestId("record-button");
   await button.click();
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
   await page.getByTestId("stop-button").click();
 
   await expect(page.getByTestId("local-session")).toContainText("Upload did not finish", { timeout: 20_000 });
@@ -204,7 +204,7 @@ test("keeps the audio on the phone when the upload fails, and recovers on reopen
   // Storage comes back. Reopening the app sends what was saved on the phone.
   await page.unroute(`${SUPABASE}/storage/v1/upload/resumable**`);
   await page.reload();
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
   expect(mock.uploadedBytes).toBe(mock.uploadLength);
   await expect(page.getByTestId("local-session")).toHaveCount(0);
@@ -217,15 +217,15 @@ test("recovers a recording after the app is closed mid-recording", async ({ page
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByTestId("record-button").click();
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
 
   // The app dies without Stop being tapped.
   await page.reload();
-  await expect(page.getByTestId("recover")).toContainText("Unfinished recording found");
+  await expect(page.getByTestId("recover")).toContainText("Unfinished recording");
   expect(mock.rows).toHaveLength(0);
-  await page.getByRole("button", { name: "Recover and upload" }).click();
+  await page.getByRole("button", { name: "Recover" }).click();
 
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
   expect(mock.uploadedBytes).toBeGreaterThan(100);
   expect(mock.uploadedBytes).toBe(mock.uploadLength);
@@ -235,19 +235,19 @@ test("a second tab shows a running recording as running, cannot disturb it, and 
   const mock = await mockBackend(page);
   await signIn(page);
   await page.getByTestId("record-button").click();
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
 
   const second = await context.newPage();
   const mock2 = await mockBackend(second);
   await second.goto("/");
-  await expect(second.getByTestId("elsewhere")).toContainText("Still recording in another tab");
+  await expect(second.getByTestId("elsewhere")).toContainText("Recording in another tab");
   await expect(second.getByTestId("recover")).toHaveCount(0);
   await second.getByTestId("record-button").click();
-  await expect(second.getByTestId("rec-notice")).toContainText("Another tab is already recording");
+  await expect(second.getByTestId("rec-notice")).toContainText("Already recording in another tab");
   await expect(second.getByTestId("bar-timer")).toHaveCount(0);
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
 
-  await second.getByRole("button", { name: "Finish and save" }).click();
+  await second.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByTestId("bar-timer")).toHaveCount(0, { timeout: 10_000 });
   await expect(second.getByTestId("elsewhere")).toHaveCount(0, { timeout: 10_000 });
   // Sent once, by whichever tab got there first, and nothing is left behind in either.
@@ -260,13 +260,13 @@ test("a second tab shows a running recording as running, cannot disturb it, and 
   expect(sent.uploadedBytes).toBe(sent.uploadLength);
 });
 
-/** Makes a page behave as the app opened from its iPhone Home Screen icon, and keeps the Safari addresses it opens. */
-async function homeScreenApp(page: Page) {
-  await page.addInitScript(() => {
+/** Makes a page behave as the app opened from its iPhone Home Screen icon (or as the iPhone app), and keeps the Safari addresses it opens. */
+async function homeScreenApp(page: Page, iPhoneApp = false) {
+  await page.addInitScript((iPhoneApp) => {
     const w = window as unknown as { opened: string[]; away: (h: boolean) => void };
     let hidden = false;
-    Object.defineProperty(navigator, "standalone", { get: () => true });
-    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" });
+    Object.defineProperty(navigator, "standalone", { get: () => !iPhoneApp });
+    Object.defineProperty(navigator, "userAgent", { get: () => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)${iPhoneApp ? " VoiceNotesApp/1" : ""}` });
     Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
     w.away = (h) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); };
     w.opened = [];
@@ -274,7 +274,7 @@ async function homeScreenApp(page: Page) {
       const href = (e.target as HTMLAnchorElement).href;
       if (typeof href === "string" && href.startsWith("x-safari-")) { e.preventDefault(); w.opened.push(href); }
     }, true);
-  });
+  }, iPhoneApp);
 }
 
 /** Stands in for Supabase Realtime: passes broadcasts between the pages that joined the same channel. */
@@ -324,13 +324,17 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
   await safari.goto("about:blank");
   await safari.goto(address.replace("x-safari-", ""));
   await expect(safari.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
-  await expect(safari.getByText("You can go back to the Voice Notes app now")).toBeVisible();
   expect(new URL(safari.url()).hash).toBe("");
 
   // Back in the app: the same recording, with the same clock and buttons.
   await page.evaluate(() => (window as unknown as { away: (h: boolean) => void }).away(false));
   await expect(page.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
-  await expect(page.getByText("Recording in Safari.")).toBeVisible();
+  // Nothing on either screen explains itself, and no sound level is drawn where none is heard.
+  await expect(page.getByText(/Safari|go back/)).toHaveCount(0);
+  await expect(safari.getByText(/Safari|go back/)).toHaveCount(0);
+  await expect(page.getByTestId("recording-screen")).toBeVisible();
+  await expect(page.getByTestId("levels")).toHaveCount(0);
+  await expect(safari.getByTestId("levels")).toHaveCount(1);
   await expect.poll(async () => Math.abs((await seconds(page)) - (await seconds(safari)))).toBeLessThanOrEqual(1);
   await page.getByTestId("record-button").click();
   await expect(safari.getByTestId("bar-timer")).toContainText("Paused");
@@ -358,6 +362,94 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
   await other.close();
 });
 
+/** Stands in for the iPhone app's own recorder (ios/VoiceNotes), which survives a reload of the page. */
+async function nativeRecorder(page: Page, bytes: number) {
+  await page.addInitScript((bytes) => {
+    const saved = JSON.parse(sessionStorage.getItem("native") ?? "null") as { phase: string; done: object[] } | null;
+    const startedAt = Date.now() - 61_000;
+    const app = { phase: saved?.phase ?? "idle", done: saved?.done ?? [], asked: [] as string[], refuse: false };
+    const keep = () => sessionStorage.setItem("native", JSON.stringify({ phase: app.phase, done: app.done }));
+    const status = () => ({ phase: app.phase, held: false, activeMs: app.phase === "idle" ? 0 : 61_000, startedAt, bytes: 0, level: 0.5 });
+    const voiceNotes = () => (window as unknown as { voiceNotes: { heard: (s: object) => void; collect: () => Promise<void> } }).voiceNotes;
+    const finish = async () => {
+      app.phase = "idle";
+      app.done = [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", startedAt, timeZone: "America/New_York", reason: "stopped",
+        parts: [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", mimeType: "audio/mp4", bytes, durationMs: 61_000 }] }];
+      keep();
+      await voiceNotes().collect();
+    };
+    const postMessage = async (m: { ask: string; offset: number }) => {
+      if (m.ask !== "status" && m.ask !== "read") app.asked.push(m.ask);
+      if (m.ask === "start") { if (app.refuse) throw new Error("NotAllowed"); app.phase = "recording"; }
+      if (m.ask === "pause") app.phase = "paused";
+      if (m.ask === "resume") app.phase = "recording";
+      if (m.ask === "finish") void finish();
+      if (m.ask === "finished") return JSON.stringify(app.done);
+      if (m.ask === "read") return btoa("x".repeat(Math.min(1024 * 1024, bytes - m.offset)));
+      if (m.ask === "taken") { app.done = []; keep(); return true; }
+      keep();
+      return JSON.stringify(status());
+    };
+    Object.assign(window, { webkit: { messageHandlers: { recorder: { postMessage } } }, app: Object.assign(app, { finish, say: () => voiceNotes().heard(status()), pause: () => { app.phase = "paused"; keep(); voiceNotes().heard(status()); } }) });
+  }, bytes);
+}
+type App = { app: { asked: string[]; refuse: boolean; done: object[]; finish: () => Promise<void>; pause: () => void } };
+
+test("the iPhone app's own recorder is shown and steered here, survives a reload, and is sent when finished on the lock screen", async ({ page }) => {
+  const bytes = 2_500_000;
+  const mock = await mockBackend(page);
+  await homeScreenApp(page, true);
+  await nativeRecorder(page, bytes);
+  await signIn(page);
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("timer")).toContainText("1:0");
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([]); // never through Safari
+  expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBeNull(); // one band on the lock screen: the app's own
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await page.evaluate(() => (window as unknown as App).app.pause()); // on the lock screen
+  await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  // Put away and opened again while paused: the sound so far is still drawn.
+  await page.getByTestId("recording-close").click();
+  await page.getByTestId("strip-open").click();
+  await expect(page.getByTestId("levels")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId("strip")).toContainText("Paused");
+  expect(mock.rows).toHaveLength(0);
+
+  // Finished on the lock screen. The app waits for this to return, so by then the recording has been sent.
+  await page.evaluate(() => (window as unknown as App).app.finish());
+  expect(mock.rows).toHaveLength(1);
+  expect(mock.rows[0]).toMatchObject({ id: "aaaaaaaa-0000-4000-8000-00000000000a", mime_type: "audio/mp4", duration_ms: 61_000, bytes, part: 1, time_zone: "America/New_York" });
+  expect(mock.uploadedBytes).toBe(bytes);
+  expect(await page.evaluate(() => (window as unknown as App).app.done)).toEqual([]);
+  await expect(page.getByTestId("strip")).toHaveCount(0);
+
+  await page.goto("/settings");
+  await expect(page.getByTestId("push-state")).toHaveText("Home Screen icon");
+});
+
+test("a recording the iPhone app finished while this page was away is collected on opening, and a refused microphone is said", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await homeScreenApp(page, true);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("native")) return;
+    const part = { id: "bbbbbbbb-0000-4000-8000-00000000000b", mimeType: "audio/mp4", bytes: 5000, durationMs: 9000 };
+    sessionStorage.setItem("native", JSON.stringify({ phase: "idle", done: [{ id: part.id, startedAt: Date.now() - 60_000, timeZone: "UTC", reason: "interrupted", parts: [part] }] }));
+  });
+  await nativeRecorder(page, 5000);
+  await signIn(page);
+  await expect.poll(() => mock.rows.length, { timeout: 10_000 }).toBe(1);
+  await expect(page.getByTestId("rec-notice")).toContainText("cut off");
+  await page.evaluate(() => { (window as unknown as App).app.refuse = true; });
+  await page.getByTestId("record-button").click();
+  await expect(page.getByTestId("rec-error")).toContainText("not allowed");
+});
+
 test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
   await mockBackend(page);
   await homeScreenApp(page);
@@ -369,7 +461,7 @@ test("the Home Screen app on an iPhone hands recording to Safari, and can record
   await expect(page.getByTestId("bar-timer")).toHaveCount(0); // nothing is recorded in this window
 
   await expect(page.getByTestId("safari-failed")).toBeVisible({ timeout: 5000 });
-  await page.getByRole("button", { name: "Record here" }).click();
+  await page.getByRole("button", { name: "Record Here" }).click();
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
   await expect(page.getByTestId("safari-failed")).toHaveCount(0);
 });
@@ -389,7 +481,7 @@ test("Safari opened by the Home Screen app starts recording by itself, once, wit
   });
   await page.goto(`/?record=${Date.now()}`);
   await expect(page.getByTestId("bar-timer")).toContainText("Recording", { timeout: 10_000 });
-  await expect(page.getByTestId("safari-ready")).toHaveCount(0);
+  await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Pause recording");
   await expect.poll(() => page.evaluate(() => {
     const live = (window as unknown as { live?: HTMLMediaElement }).live;
     return [!!live && !live.paused, navigator.mediaSession.metadata?.title ?? null];
@@ -418,24 +510,25 @@ test("Safari opened by the Home Screen app asks for a tap when it may not start 
     navigator.mediaDevices.getUserMedia = (c) => { if (first) { first = false; return Promise.reject(new DOMException("refused", "NotAllowedError")); } return real(c); };
   });
   await page.goto(`/?record=${Date.now()}`);
-  await expect(page.getByTestId("safari-ready")).toContainText("Tap the microphone to start");
+  await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Record", { timeout: 10_000 });
+  await expect(page.getByTestId("stop-button")).toHaveCount(0);
   await page.getByTestId("record-button").click();
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
-  await expect(page.getByTestId("safari-ready")).toHaveCount(0);
+  await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Pause recording");
 });
 
 test("when the recording tab is closed, the other tab offers to recover it", async ({ page, context }) => {
   await mockBackend(page);
   await signIn(page);
   await page.getByTestId("record-button").click();
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
   const second = await context.newPage();
   const mock2 = await mockBackend(second);
   await second.goto("/");
   await expect(second.getByTestId("elsewhere")).toBeVisible();
   await page.close();
-  await expect(second.getByTestId("recover")).toContainText("Unfinished recording found", { timeout: 10_000 });
-  await second.getByRole("button", { name: "Recover and upload" }).click();
+  await expect(second.getByTestId("recover")).toContainText("Unfinished recording", { timeout: 10_000 });
+  await second.getByRole("button", { name: "Recover" }).click();
   await expect.poll(() => mock2.rows.length, { timeout: 20_000 }).toBe(1);
 });
 
@@ -446,10 +539,10 @@ test("Zeus answers a question and keeps the conversation on screen", async ({ pa
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // The bolt stands in for the title, and a sample question in the box is the only guidance on screen.
+  // The question box says what it is for, and nothing on screen explains it.
   await expect(page.getByRole("heading", { name: "Zeus", exact: true })).toBeVisible();
   await expect(page.getByTestId("zeus-scope")).toHaveCount(0);
-  await expect(page.getByLabel("Ask Zeus")).toHaveAttribute("placeholder", "What should I prioritize this week?");
+  await expect(page.getByLabel("Ask Zeus")).toHaveAttribute("placeholder", "Ask Zeus");
   await expect(page.getByText(/runs on Claude|You can also ask|Asking across your recordings/)).toHaveCount(0);
   // The question bar rests at the foot of the screen, just clear of the raised microphone.
   const barBox = (await page.getByTestId("chat-bar").boundingBox())!;
@@ -457,20 +550,20 @@ test("Zeus answers a question and keeps the conversation on screen", async ({ pa
   expect(barBox.y + barBox.height).toBeLessThanOrEqual(micBox.y);
   expect(micBox.y - (barBox.y + barBox.height)).toBeLessThan(24);
   await page.getByLabel("Ask Zeus").fill("What did Sam say about the dock?");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("turn-user")).toHaveText(/What did Sam say about the dock\?/);
   await expect(page.getByTestId("turn-assistant")).toContainText("You asked: What did Sam say about the dock? (scope: all)");
 
   await page.getByLabel("Ask Zeus").fill("And when?");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("turn-assistant")).toHaveCount(2);
   await expect(page.getByTestId("turn-assistant").nth(1)).toContainText("You asked: And when?");
 
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zeus.png` });
-  // The chat is kept on the phone and can be reopened from History.
+  // The chat is kept on the phone and can be reopened from Earlier chats.
   await page.getByRole("button", { name: "New chat" }).click();
   await expect(page.getByTestId("turn-user")).toHaveCount(0);
-  await page.getByRole("button", { name: "History" }).click();
+  await page.getByRole("button", { name: "Earlier chats" }).click();
   await expect(page.getByTestId("saved-chat")).toHaveCount(1);
   await expect(page.getByTestId("saved-chat")).toContainText("What did Sam say about the dock?");
   await page.getByTestId("saved-chat").click();
@@ -485,13 +578,13 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
   await page.getByRole("button", { name: "Sign in" }).click();
   const button = page.getByTestId("record-button");
   await button.click();
-  await expect(page.getByTestId("rec-stats")).toContainText("left in this file", { timeout: 15_000 });
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-bytes", /^[1-9]/, { timeout: 15_000 });
   await page.getByTestId("stop-button").click();
-  await expect(page.getByTestId("recent")).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByTestId("note")).toHaveCount(1, { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
 
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/record.png` });
-  const row = page.getByTestId("recent");
+  const row = page.getByTestId("note");
   const box = (await row.boundingBox())!;
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
   await page.mouse.down();
@@ -502,7 +595,7 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
 
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/swiped.png` });
   await page.getByRole("button", { name: /^Delete / }).click();
-  await expect(page.getByTestId("recent")).toHaveCount(0);
+  await expect(page.getByTestId("note")).toHaveCount(0);
   // It is marked deleted, not erased.
   expect(mock.rows).toHaveLength(1);
   expect(mock.rows[0].deleted_at).toBeTruthy();
@@ -510,7 +603,7 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
   // Deleting says so, with Undo straight back out of Trash.
   await expect(page.getByTestId("toast")).toContainText("Moved to Trash");
   await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByTestId("recent")).toHaveCount(1);
+  await expect(page.getByTestId("note")).toHaveCount(1);
   expect(mock.rows[0].deleted_at).toBeNull();
   await expect(page.getByTestId("toast")).toHaveCount(0);
   // Delete again, and this time leave it in Trash.
@@ -521,13 +614,13 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
     await page.mouse.move(again.x + again.width - 200, again.y + again.height / 2, { steps: 8 });
     await page.mouse.up();
     await page.getByRole("button", { name: /^Delete / }).click();
-    await expect(page.getByTestId("recent")).toHaveCount(0);
+    await expect(page.getByTestId("note")).toHaveCount(0);
     expect(mock.rows[0].deleted_at).toBeTruthy();
   }
 
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByTestId("account-email")).toHaveText("me@example.com");
-  await expect(page.getByTestId("trash-link")).toContainText("1 recording");
+  await expect(page.getByTestId("trash-link")).toContainText("Trash1");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/settings.png`, fullPage: true });
   await page.getByTestId("trash-link").click();
   await expect(page.getByTestId("trashed")).toHaveCount(1);
@@ -535,17 +628,17 @@ test("swiping a recording left moves it to Trash, where it can be restored", asy
   await expect(page.getByTestId("trashed")).toHaveCount(0);
   expect(mock.rows[0].deleted_at).toBeNull();
 
-  // From another screen, one tap on the microphone starts recording and brings up the Record screen.
+  // From another screen, one tap on the microphone starts recording and fills the screen with it.
   await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Start recording");
   await page.getByTestId("record-button").click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("recording-screen")).toBeVisible();
   await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Pause recording");
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
 
   // A stray tap: stopped at once, it is not kept, not uploaded, and the screen says so.
   const before = mock.rows.length;
   await page.getByTestId("stop-button").click();
-  await expect(page.getByTestId("rec-notice")).toContainText("under 2 seconds");
+  await expect(page.getByTestId("rec-notice")).toContainText("Under 2 seconds");
   await expect(page.getByTestId("record-button")).toHaveAttribute("aria-label", "Start recording");
   await expect(page.getByTestId("local-session")).toHaveCount(0);
   await page.waitForTimeout(1500);
@@ -570,14 +663,14 @@ test("the look is dark by default and can be switched to light", async ({ page }
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await expect(page.getByTestId("theme")).toBeVisible();
+  await expect(page.getByTestId("theme")).toHaveValue("dark");
   expect(await background()).toBe("rgb(11, 12, 14)");
-  await page.getByTestId("theme").getByRole("button", { name: "Light" }).click();
-  expect(await background()).toBe("rgb(243, 245, 249)");
+  await page.getByTestId("theme").selectOption({ label: "Light" });
+  expect(await background()).toBe("rgb(242, 243, 247)");
   // The choice is remembered on the next open.
   await page.reload();
-  await expect(page.getByTestId("theme")).toBeVisible();
-  expect(await background()).toBe("rgb(243, 245, 249)");
+  await expect(page.getByTestId("theme")).toHaveValue("light");
+  expect(await background()).toBe("rgb(242, 243, 247)");
 });
 
 test("pause stops the clock, the microphone resumes, and stop ends the recording", async ({ page }) => {
@@ -593,7 +686,7 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
   };
 
   // Idle: no red record button on the page any more, only the blue microphone in the bar.
-  await expect(page.locator(".recbtn")).toHaveCount(0);
+  await expect(page.getByTestId("recording-screen")).toHaveCount(0);
   await expect(page.getByTestId("stop-button")).toHaveCount(0);
   await expect(button).toHaveCSS("background-color", "rgb(47, 107, 255)");
   await button.click();
@@ -611,6 +704,18 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
   await page.waitForTimeout(2500);
   expect(await seconds()).toBe(atPause);
 
+  // Put away, the recording is a strip with the same clock and buttons, and the bar has no second microphone.
+  await page.getByTestId("recording-close").click();
+  await expect(page.getByTestId("recording-screen")).toHaveCount(0);
+  await expect(page.getByTestId("strip")).toContainText("Paused");
+  await expect(button).toHaveCount(1);
+  expect(await seconds()).toBe(atPause);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/strip.png` });
+  await page.getByRole("link", { name: "Folders" }).click();
+  await expect(page.getByRole("heading", { name: "Folders" })).toBeVisible();
+  await page.getByTestId("strip-open").click();
+  await expect(page.getByTestId("recording-screen")).toBeVisible();
+
   // Resume: the clock carries on from where it stopped, not from the wall clock.
   await button.click();
   await expect(button).toHaveAttribute("aria-label", "Pause recording");
@@ -622,7 +727,7 @@ test("pause stops the clock, the microphone resumes, and stop ends the recording
 
   // Stop ends it and the recording uploads; its length leaves out the paused time.
   await page.getByTestId("stop-button").click();
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
   const durationMs = mock.rows[0].duration_ms as number;
   expect(durationMs).toBeGreaterThan(4500);
@@ -674,7 +779,7 @@ test("phone check reports formats and builds the Shortcuts link", async ({ page 
 
 test("imports an audio file from another app and sends it through the same upload", async ({ page }) => {
   const mock = await mockBackend(page);
-  // Import lives at the top right of Home (and of a folder). The Record screen has no import of its own.
+  // Import lives at the top right of Notes (and of a folder).
   await page.goto("/notes");
   await page.getByLabel("Email").fill("me@example.com");
   await page.getByLabel("Password").fill("correct horse battery staple");
@@ -683,12 +788,12 @@ test("imports an audio file from another app and sends it through the same uploa
 
   // Something that is not audio is refused with the reason.
   await page.getByTestId("import-input").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
-  await expect(page.getByTestId("import-message")).toContainText("not an audio file");
+  await expect(page.getByTestId("toast")).toContainText("not an audio file");
   expect(mock.rows).toHaveLength(0);
 
   // A real audio file (the app's own sample) uploads and is saved as a recording, like one made here.
   await page.getByTestId("import-input").setInputFiles("public/selftest-sample.mp3");
-  await expect(page.getByTestId("import-message")).toContainText("Importing 1 file");
+  await expect(page.getByTestId("toast")).toContainText("Importing 1 file");
   await expect(page.getByTestId("upload-status")).toHaveCount(1, { timeout: 15_000 });
   expect(mock.objectName).toMatch(new RegExp(`^audio/${USER_ID}/[0-9a-f-]{36}\\.mp3$`));
   expect(mock.uploadedBytes).toBe(35649);
@@ -709,7 +814,7 @@ test("an audio file imported from inside a folder is filed in that folder", asyn
   await expect(page.getByTestId("note")).toHaveCount(0);
 
   await page.getByTestId("import-input").setInputFiles("public/selftest-sample.mp3");
-  await expect(page.getByTestId("import-message")).toContainText("It appears in this folder once uploaded");
+  await expect(page.getByTestId("toast")).toContainText("Importing 1 file");
   // The row saved on the server carries the folder, and the folder's list picks it up without a reload.
   await expect.poll(() => mock.rows.length, { timeout: 15_000 }).toBe(1);
   expect(mock.rows[0]).toMatchObject({ folder_id: FOLDER_ID, mime_type: "audio/mpeg", status: "uploaded" });
@@ -745,7 +850,7 @@ test("a recording nobody is talking in warns, can be kept going, then stops by i
   await signIn(page);
 
   await page.getByTestId("record-button").click();
-  await expect(page.getByTestId("quiet-watch")).toHaveText("Stops by itself if nobody talks for a while (Settings)");
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-quiet", "on");
   await expect(page.getByTestId("quiet-warning")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("quiet-warning")).toContainText(/Stopping in 0:0[12]/);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quiet-warning.png` });
@@ -758,9 +863,9 @@ test("a recording nobody is talking in warns, can be kept going, then stops by i
   await expect(page.getByTestId("stop-button")).toBeVisible();
 
   // Left alone, it stops itself, says so, and the recording uploads like any other.
-  await expect(page.getByTestId("rec-notice")).toContainText("stopped by itself after 6 seconds with no talking", { timeout: 15_000 });
+  await expect(page.getByTestId("rec-notice")).toContainText("ended after 6 seconds of silence", { timeout: 15_000 });
   await expect(page.getByTestId("stop-button")).toHaveCount(0);
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
   expect(mock.rows[0].duration_ms as number).toBeGreaterThan(9000);
 });
@@ -803,10 +908,11 @@ test("a recording with sound in it never stops by itself, and the setting can be
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quiet-setting.png` });
   await choice.selectOption("0");
   expect(await page.evaluate(() => localStorage.getItem("voice-notes-quiet-stop"))).toBe("0");
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByTestId("done").click();
   await page.goto("/");
   await page.getByTestId("record-button").click();
-  await expect(page.getByTestId("quiet-watch")).toHaveText("Stop when quiet is off (Settings)");
+  await expect(page.getByTestId("recording-screen")).toHaveAttribute("data-quiet", "off");
+  await expect(page.getByTestId("levels")).toBeVisible(); // the sound still shows
   await page.getByTestId("stop-button").click();
 });
 
@@ -862,22 +968,20 @@ test("locking the phone with the microphone cut off: the same recording carries 
   await phone(page, "hide", true);
   await phone(page, "mute", true);
   await expect(page.getByTestId("bar-timer")).toContainText("Microphone off");
-  await expect(page.getByText("To record with the phone locked, use Voice Notes in Safari")).toBeVisible();
   const before = await seconds(page);
   await page.waitForTimeout(12_000); // well past the 4 seconds that used to end the recording
   expect(await seconds(page)).toBe(before);
   await phone(page, "hide", false);
   await phone(page, "mute", false);
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
-  await expect(page.getByTestId("rec-message")).toContainText(/about 0:1[23] was not recorded\. It is recording again/, { timeout: 10_000 });
-  expect(await page.evaluate(() => localStorage.getItem("voice-notes-away"))).toBe("lost");
+  await expect(page.getByTestId("rec-message")).toContainText(/off for about 0:1[23]\. That part was not recorded/, { timeout: 10_000 });
   expect(await seconds(page)).toBeLessThan(before + 9);
   await page.getByTestId("stop-button").click();
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1); // one conversation, not two
 });
 
-test("locking a phone that keeps the microphone on: nothing is missed, and the hint says so", async ({ page }) => {
+test("locking a phone that keeps the microphone on: nothing is missed, and nothing is said", async ({ page }) => {
   await mockBackend(page);
   await lockablePhone(page);
   await signIn(page);
@@ -890,10 +994,10 @@ test("locking a phone that keeps the microphone on: nothing is missed, and the h
   await phone(page, "hide", true);
   await page.waitForTimeout(9000);
   await phone(page, "hide", false);
-  await expect(page.getByTestId("rec-message")).toContainText("Recording carried on while you were away (0:12)", { timeout: 10_000 });
-  expect(await seconds(page)).toBeGreaterThanOrEqual(23);
-  await expect(page.getByText("Recording carries on when this phone is locked")).toBeVisible();
-  await expect(page.getByText("in Safari")).toHaveCount(0);
+  await page.waitForTimeout(6000); // the next audio has arrived, and with it the check for anything missing
+  expect(await seconds(page)).toBeGreaterThanOrEqual(29);
+  await expect(page.getByTestId("bar-timer")).toContainText("Recording");
+  await expect(page.getByTestId("rec-message")).toHaveCount(0);
   await page.getByTestId("stop-button").click();
 });
 
@@ -908,7 +1012,7 @@ test("the app put to sleep without warning: the clock is corrected from the audi
   // As if frozen for a minute: the phone's clock moves on, and no audio was made.
   await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
   await phone(page, "hide", false);
-  await expect(page.getByTestId("rec-message")).toContainText(/about (0:5\d|1:0\d) was not recorded/, { timeout: 10_000 });
+  await expect(page.getByTestId("rec-message")).toContainText(/off for about (0:5\d|1:0\d)\. That part was not recorded/, { timeout: 10_000 });
   expect(await seconds(page)).toBeLessThan(30);
   await expect(page.getByTestId("stop-button")).toBeVisible();
   await page.getByTestId("stop-button").click();
@@ -990,6 +1094,6 @@ test("the phone's own lock-screen band shows the recording, and its buttons paus
 
   await page.getByTestId("stop-button").click();
   await expect.poll(band).toEqual({ title: null, playing: false, buttons: false });
-  await expect(page.getByTestId("upload-status").first()).toHaveText("Uploaded, waiting", { timeout: 20_000 });
+  await expect(page.getByTestId("upload-status").first()).toHaveText("Writing the transcript…", { timeout: 20_000 });
   expect(mock.rows).toHaveLength(1);
 });

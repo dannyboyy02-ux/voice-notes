@@ -27,10 +27,10 @@ function ConfirmChange({ action, id, disabled, onSettle }: { action: ConfirmActi
   }, [db, id]);
 
   if (item === undefined) return <div className="small muted">Checking…</div>;
-  if (item === null) return <div className="small muted" data-testid="zeus-confirm-gone">That item is no longer in your lists.</div>;
+  if (item === null) return <div className="small muted" data-testid="zeus-confirm-gone">No longer in your lists</div>;
   if (action === "remove" ? item.state === "dismissed" : item.state === "done") return <div>{outcomeLine(action, item.text, true)}</div>;
 
-  const verb = action === "remove" ? "Remove" : "Mark done";
+  const verb = action === "remove" ? "Remove" : "Mark Done";
   const decide = async (yes: boolean) => {
     setWorking(true);
     setError(null);
@@ -47,10 +47,9 @@ function ConfirmChange({ action, id, disabled, onSettle }: { action: ConfirmActi
   return (
     <div className="card" style={{ margin: "8px 0", whiteSpace: "normal" }} data-testid="zeus-confirm">
       <div>{verb}: <b>{item.text}</b>?</div>
-      <div className="small muted">Nothing changes until you tap.</div>
-      <div className="row" style={{ marginTop: 8 }}>
+      <div className="row">
         <button className="btn small" onClick={() => void decide(true)} disabled={disabled || working}>{verb}</button>
-        <button className="btn small secondary" onClick={() => void decide(false)} disabled={disabled || working}>Keep as is</button>
+        <button className="btn small secondary" onClick={() => void decide(false)} disabled={disabled || working}>Keep</button>
       </div>
       {error && <div className="small" style={{ color: "var(--rec)" }}>{error}</div>}
     </div>
@@ -76,7 +75,7 @@ function UndoChange({ id, before, disabled, onSettle }: { id: string; before: Un
   return (
     <>
       {" "}
-      <button className="btn small secondary" style={{ minHeight: 32, padding: "2px 10px" }} onClick={() => void undo()} disabled={disabled || working} data-testid="zeus-undo">Undo</button>
+      <button className="btn small secondary" style={{ minHeight: 32, padding: "2px 12px" }} onClick={() => void undo()} disabled={disabled || working} data-testid="zeus-undo">Undo</button>
       {error && <span className="small" style={{ color: "var(--rec)" }}> {error}</span>}
     </>
   );

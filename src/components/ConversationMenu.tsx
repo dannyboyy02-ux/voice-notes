@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 import { deleteRecording, restoreRecording } from "@/lib/client/recordings";
 import { exportFileName, shareText, transcriptText, type ExportHead, type ExportLine } from "@/lib/export";
 import { duration } from "@/lib/format";
-import { STATUS_LABEL } from "@/lib/pipeline/steps";
+import { statusLabel } from "@/lib/pipeline/steps";
 import type { Folder, Recording } from "@/lib/types";
 import { useEscape } from "@/lib/client/use-escape";
 import { readNames } from "@/lib/speakers";
 import { useApp } from "./AppShell";
+import { CheckIcon, ChevronIcon } from "./icons";
 
-export type ConversationRow = Pick<Recording, "id" | "title" | "summary" | "started_at" | "duration_ms" | "status" | "part" | "storage_path"> & { speakers?: number | null; folder_id?: string | null; merged_from?: unknown };
+export type ConversationRow = Pick<Recording, "id" | "title" | "summary" | "started_at" | "duration_ms" | "status" | "failed_step" | "part" | "storage_path"> & { speakers?: number | null; folder_id?: string | null; merged_from?: unknown };
 
 export const dateLabel = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -94,9 +95,9 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
     if (typeof navigator.share === "function") return deliver("Share", () => navigator.share({ title: h.title ?? "Recording", text }));
     try {
       await navigator.clipboard.writeText(text);
-      setMessage("This device has no share sheet, so the summary was copied instead. Paste it where you need it.");
+      setMessage("Summary copied");
     } catch {
-      setMessage("This device has no share sheet and would not allow copying.");
+      setMessage("Could not share or copy it here");
     }
   };
 
@@ -105,7 +106,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
     const { text } = await transcript();
     setBusy(false);
     // Fetching the transcript takes a moment, and a phone may then want a fresh tap before it lets anything be copied.
-    return deliver("Copy", () => navigator.clipboard.writeText(text), "Transcript copied. Paste it where you need it.");
+    return deliver("Copy", () => navigator.clipboard.writeText(text), "Transcript copied");
   };
 
   const exportTranscript = async () => {
@@ -120,7 +121,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
       return deliver("Export", () => navigator.share({ files: [file], title: name }));
     }
     saveBlob(blob, name);
-    setMessage(`Saved ${name}.`);
+    setMessage(`Saved ${name}`);
   };
 
   const exportAudio = async () => {
@@ -136,7 +137,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setMessage("The audio download has started.");
+    setMessage("Downloading the audio");
   };
 
   const move = async (folderId: string | null) => {
@@ -185,7 +186,7 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
             {row.summary ? (
               <p className="small peek-summary">{row.summary}</p>
             ) : (
-              <p className="small muted">{row.status === "ready" ? "No summary was written for this one." : `${STATUS_LABEL[row.status]}. Its summary appears here once it is ready.`}</p>
+              <p className="small muted">{row.status === "ready" ? "No summary" : statusLabel(row)}</p>
             )}
           </div>
         ) : (
@@ -193,34 +194,33 @@ export default function ConversationMenu({ row, peek = true, showFolder = true, 
         )}
         {message && <div className="banner" data-testid="sheet-message">{message}</div>}
         {pending ? (
-          <button className="btn" onClick={() => deliver(pending.label, pending.run, pending.done)}>Ready. Tap to {pending.label.toLowerCase()}</button>
+          <button className="btn" onClick={() => deliver(pending.label, pending.run, pending.done)}>{pending.label} Now</button>
         ) : view === "menu" ? (
           <div className="group">
-            <button className="line" disabled={busy} onClick={share}><span>Share</span><span className="muted">Summary and action items</span></button>
+            <button className="line" disabled={busy} onClick={share}><span>Share summary</span></button>
             <button className="line" disabled={busy} onClick={copyTranscript}><span>Copy transcript</span></button>
-            <button className="line" disabled={busy} onClick={() => { setMessage(""); setView("move"); }}><span>Move to folder</span><span className="muted">{folderName(row.folder_id) ?? "›"}</span></button>
+            <button className="line" disabled={busy} onClick={() => { setMessage(""); setView("move"); }}><span>Move to folder</span><span className="value">{folderName(row.folder_id)}<ChevronIcon /></span></button>
             <button className="line" disabled={busy || row.status !== "ready"} onClick={() => router.push(`/merge?with=${row.id}`)} data-testid="merge-with">
-              <span>Merge with…</span><span className="muted">{row.status === "ready" ? "›" : "Once it is ready"}</span>
+              <span>Merge</span><span className="value"><ChevronIcon /></span>
             </button>
-            <button className="line" disabled={busy} onClick={exportTranscript}><span>Export transcript</span><span className="muted">Text file</span></button>
-            <button className="line" disabled={busy || !row.storage_path} onClick={exportAudio}><span>Export audio</span><span className="muted">{row.storage_path ? "Original file" : row.merged_from ? "Merged: no single file" : "No longer kept"}</span></button>
+            <button className="line" disabled={busy} onClick={exportTranscript}><span>Export transcript</span></button>
+            <button className="line" disabled={busy || !row.storage_path} onClick={exportAudio}><span>Export audio</span><span className="muted">{row.storage_path ? "" : row.merged_from ? "Merged" : "No longer kept"}</span></button>
             <button className="line danger" disabled={busy} onClick={remove}><span>{trash ? "Move to Trash" : "Delete"}</span></button>
           </div>
         ) : !folders ? (
-          <div className="banner">Folders are not switched on yet. Run the newest supabase/setup.sql in Supabase once, then reopen the app.</div>
+          <div className="banner">Folders need the database update</div>
         ) : (
           <>
-            <div className="group" data-testid="folder-choices">
+            {(folderList.length > 0 || row.folder_id) && <div className="group" data-testid="folder-choices">
               {folderList.map((f) => (
                 <button className="line" key={f.id} disabled={busy} onClick={() => move(f.id)}>
-                  <span>{f.name}</span><span className="muted">{row.folder_id === f.id ? "Here now" : ""}</span>
+                  <span>{f.name}</span>{row.folder_id === f.id && <CheckIcon />}
                 </button>
               ))}
               {row.folder_id && <button className="line" disabled={busy} onClick={() => move(null)}><span>Remove from folder</span></button>}
-              {folderList.length === 0 && <div className="line"><span className="muted">No folders yet. Make the first one below.</span></div>}
-            </div>
+            </div>}
             <form className="row" onSubmit={(e) => { e.preventDefault(); void createAndMove(); }}>
-              <input className="input" placeholder="New folder name" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New folder name" />
+              <input className="input" placeholder="New folder" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New folder name" />
               <button className="btn" disabled={busy || !newName.trim()}>Create</button>
             </form>
           </>

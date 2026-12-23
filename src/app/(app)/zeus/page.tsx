@@ -12,7 +12,7 @@ function FromAddress() {
 
 export default function ZeusPage() {
   return (
-    <Suspense fallback={<p className="muted">Loading…</p>}>
+    <Suspense>
       <FromAddress />
     </Suspense>
   );

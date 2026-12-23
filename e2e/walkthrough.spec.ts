@@ -113,6 +113,7 @@ async function mockBackend(page: Page) {
       let rows = db.recordings.slice().sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       if (eq("id")) rows = rows.filter((r) => r.id === eq("id"));
       if (eq("folder_id")) rows = rows.filter((r) => r.folder_id === eq("folder_id"));
+      if (q.get("folder_id") === "is.null") rows = rows.filter((r) => !r.folder_id);
       if (eq("status")) rows = rows.filter((r) => r.status === eq("status"));
       if (q.get("deleted_at") === "is.null") rows = rows.filter((r) => !r.deleted_at);
       if (q.get("deleted_at") === "not.is.null") rows = rows.filter((r) => r.deleted_at);
@@ -202,28 +203,24 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // Record screen: overdue banner, recordings in every state
-  await expect(page.getByTestId("overdue-banner")).toContainText("1 overdue reminder");
-  await expect(page.getByTestId("recent")).toHaveCount(4);
-  await expect(page.getByTestId("recent").first()).toContainText("Transcribing");
-  await expect(page.getByTestId("recent").nth(1)).toContainText("Failed");
-  // Before recording, the screen is the clock and the latest conversations: no how-to line and no import button.
-  await expect(page.getByText(/Tap the blue microphone/)).toHaveCount(0);
-  await expect(page.getByTestId("import-button")).toHaveCount(0);
-  await shot(page, "02-record");
-
-  // Home, on its Conversations header: the list and search
-  await page.getByRole("link", { name: "Home" }).click();
-  await expect(page.getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
+  // Notes: every recording by day, in every state, and what is overdue marked on the To-Dos tab
+  await expect(page.getByTestId("overdue-badge")).toHaveText("1");
+  await expect(page.getByRole("link", { name: "Notes" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("note")).toHaveCount(4);
+  await expect(page.getByTestId("note").first()).toContainText("New recording");
+  await expect(page.getByTestId("note").first()).toContainText("Writing the transcript…");
+  await expect(page.getByTestId("note").nth(1)).toContainText("Untitled recording");
+  await expect(page.getByTestId("note").nth(1)).toContainText("Transcript failed");
   await expect(page.getByTestId("note").nth(2)).toContainText("2027 Budget Review");
-  await expect(page.getByTestId("note").nth(2)).toContainText("· 1 h");
-  await expect(page.getByTestId("note").nth(2)).not.toContainText("0 m");
-  await expect(page.getByTestId("note").first()).toContainText("Untitled recording");
-  // The list carries no how-to line above it.
-  await expect(page.getByText(/Swipe left to delete/)).toHaveCount(0);
+  await expect(page.getByTestId("note").nth(2)).toContainText("· 1 hr");
+  await expect(page.getByTestId("note").nth(2)).not.toContainText("0 min");
+  // A failed one can be tried again from the list.
+  await page.getByTestId("retry").click();
+  await expect.poll(() => db.actions.at(-1)).toEqual({ id: REC.failed, action: "retry" });
+  // Nothing on the screen explains itself.
+  await expect(page.getByText(/Tap the|Swipe left|hold for/)).toHaveCount(0);
   await shot(page, "03-notes");
-  // Search lives behind the magnifying glass at the top right, beside the plus that imports audio.
+  // Search lives behind the magnifying glass at the top right, beside the arrow that imports audio.
   await expect(page.getByTestId("search")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Import audio" })).toBeVisible();
   await page.getByRole("button", { name: "Search" }).click();
@@ -232,7 +229,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("hit")).toHaveCount(2);
   await expect(page.locator("mark").first()).toHaveText("survey");
   // Results read like the rest of the app: a short day and plain words, not a raw date or an internal label.
-  await expect(page.getByTestId("hit").nth(1)).toContainText("To-do at 06:52");
+  await expect(page.getByTestId("hit").nth(1)).toContainText("To-Do · 6:52");
   await expect(page.getByTestId("hit").first()).not.toContainText("/2026");
   await shot(page, "04-search");
 
@@ -243,10 +240,10 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByText("Speaker B")).toBeVisible();
   await shot(page, "05a-note-transcript");
 
-  // The player is pinned above the transcript. Tapping a line plays from that moment; speed steps up.
+  // The player floats above the tabs. Tapping a line plays from that moment; speed steps up.
   await expect(page.getByTestId("player")).toBeVisible();
   await page.getByTestId("line").filter({ hasText: "Remind me Thursday morning" }).click();
-  await expect(page.getByTestId("player-time")).toContainText("00:10:55 /");
+  await expect(page.getByTestId("player-time")).toContainText(/^10:55/);
   await page.getByTestId("player-speed").click();
   await expect(page.getByTestId("player-speed")).toHaveText("1.25×");
   // The phone's lock screen is given the conversation's title.
@@ -294,9 +291,8 @@ test("walk through every screen with realistic data", async ({ page }) => {
   db.itemPatches = [];
   await page.reload();
   await page.getByTestId("tab-summary").click();
-  // No model, token or cost line under the summary, and no back button at the top.
+  // No model, token or cost line under the summary.
   await expect(page.getByText(/Read by|tokens in/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
   // Read by the best model already, so there is nothing to redo.
   await expect(page.getByTestId("redo")).toHaveCount(0);
   await shot(page, "05-note");
@@ -306,21 +302,16 @@ test("walk through every screen with realistic data", async ({ page }) => {
   dockRow.model_used = "claude-haiku-5-5";
   await page.reload();
   await page.getByTestId("tab-summary").click();
-  await expect(page.getByTestId("redo")).toHaveText("Redo");
+  await expect(page.getByTestId("redo")).toHaveText("Rewrite Summary");
   await page.getByTestId("redo").click();
-  await expect(page.getByText("Redoing with the best model.")).toBeVisible();
-  expect(db.actions.at(-1)).toEqual({ id: REC.dock, action: "redo" });
+  await expect.poll(() => db.actions.at(-1)).toEqual({ id: REC.dock, action: "redo" });
   dockRow.model_used = "claude-opus-5-5";
 
-  // Zeus tab: shown as the lightning bolt, named Zeus. A chat about this conversation alone, with the question bar at the foot.
-  await expect(page.getByTestId("tab-zeus")).toHaveText("");
-  await expect(page.getByTestId("tab-zeus").locator("svg")).toHaveCount(1);
-  await expect(page.getByRole("tab", { name: "Zeus" })).toBeVisible();
-  // It pulses while another tab is open, and holds still once it is the open tab.
-  const boltAnimation = () => page.getByTestId("tab-zeus").locator("svg").evaluate((el) => getComputedStyle(el).animationName);
-  expect(await boltAnimation()).toBe("bolt-pulse");
+  // Zeus: a chat about this conversation alone, with the question box just above the tabs.
+  await expect(page.getByTestId("tab-zeus")).toHaveText("Zeus");
   await page.getByTestId("tab-zeus").click();
-  expect(await boltAnimation()).toBe("none");
+  await expect(page.getByTestId("player")).toHaveCount(0); // one thing floats there at a time
+  await expect(page.getByLabel("Ask Zeus")).toHaveAttribute("placeholder", "Ask about this conversation");
   await expect(page.getByTestId("zeus-scope")).toHaveCount(0);
   const noteBar = (await page.getByTestId("chat-bar").boundingBox())!;
   const noteMic = (await page.getByTestId("record-button").boundingBox())!;
@@ -354,22 +345,16 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByTestId("sheet")).toHaveCount(0);
 
-  // The way out is the tab bar
-  await page.getByRole("link", { name: "Home" }).click();
-  await expect(page.getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
+  // The way out: the arrow at the top
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
 
   // A moment that falls inside a line, not on its start, still lands on that line
   await page.goto(`/notes/${REC.dock}?t=414500`);
-  await expect(page.locator("#u-412000")).toHaveCSS("border-radius", "8px");
-  // The notifications notice can be put away
-  if (await page.getByTestId("push-banner").count()) {
-    await page.getByRole("button", { name: "Hide this notice" }).click();
-    await expect(page.getByTestId("push-banner")).toHaveCount(0);
-  }
-
+  await expect(page.locator("#u-412000")).toHaveClass(/jump/);
   // A failed recording offers Retry
   await page.goto(`/notes/${REC.failed}`);
-  await expect(page.getByTestId("note-status")).toContainText("Failed");
+  await expect(page.getByTestId("note-status")).toContainText("Transcript failed");
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   await shot(page, "06-note-failed");
   // A refused API key, exactly as the phone showed it on 17 December 2026: said in plain words, with the raw
@@ -386,17 +371,17 @@ test("walk through every screen with realistic data", async ({ page }) => {
   expect(banner.x + banner.width).toBeLessThanOrEqual(390);
   await shot(page, "06b-note-key-refused");
 
-  // When the list cannot load (offline, say), Home says so instead of claiming there are no conversations.
+  // When the list cannot load (offline, say), Notes says so instead of claiming there are no conversations.
   db.offline = true;
-  await page.getByRole("link", { name: "Home" }).click();
-  await expect(page.getByTestId("load-problem")).toContainText("Could not load your conversations", { timeout: 20_000 });
+  await page.getByRole("link", { name: "Notes" }).click();
+  await expect(page.getByTestId("load-problem")).toContainText("Could not load your notes", { timeout: 20_000 });
   db.offline = false;
-  await page.getByTestId("load-problem").getByRole("button", { name: "Try again" }).click();
+  await page.getByTestId("load-problem").getByRole("button", { name: "Try Again" }).click();
   await expect(page.getByTestId("load-problem")).toHaveCount(0);
   await expect(page.getByTestId("note").first()).toBeVisible();
 
   // The earlier search was kept, and is offered again the next time search is opened
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Notes" }).click();
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByTestId("recent-search")).toHaveText(["survey"]);
   await shot(page, "04b-recent-searches");
@@ -406,14 +391,17 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("search-screen")).toHaveCount(0);
   await expect(page.getByTestId("note")).toHaveCount(4);
 
-  // To-dos: every section, with where each item came from. Search and import stay at the top right here too.
-  await page.getByRole("link", { name: "Action Items" }).click();
-  await expect(page.getByRole("link", { name: "Action Items" })).toHaveAttribute("aria-current", "page");
+  // To-Dos: every section, with where each item came from. Search is at the top right here too.
+  await page.getByRole("link", { name: "To-Dos" }).click();
+  await expect(page.getByRole("link", { name: "To-Dos" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", { name: "Search" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import audio" })).toBeVisible();
-  await expect(page.getByText("Overdue")).toBeVisible();
-  await expect(page.getByText("Needs a look")).toBeVisible();
-  await expect(page.getByTestId("item-source").first()).toContainText("•");
+  await expect(page.getByRole("heading", { name: "Overdue" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs a date" })).toBeVisible();
+  await expect(page.getByTestId("item-source").first()).toHaveText("Call with Sam about the dock");
+  await expect(page.getByTestId("item-source").first()).toHaveAttribute("href", `/notes/${REC.dock}?t=655000`);
+  // A reminder is coming and this phone cannot be notified, so it says so, here.
+  await expect(page.getByTestId("push-banner")).toBeVisible();
   await expect(page.getByTestId("apple-send")).toContainText("Send 4 to Apple Reminders");
   await shot(page, "07-todos");
   // Done today holds what was completed today; older completed items are not on the screen.
@@ -429,28 +417,31 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Older completed items are kept and come back on request; opening one again returns it to the open list.
   await page.getByTestId("show-earlier").click();
   const earlier = page.getByTestId("earlier");
-  await expect(earlier).toContainText("Completed earlier");
+  await expect(earlier).toContainText("Done earlier");
   await expect(earlier.getByTestId("item")).toHaveCount(1);
   await expect(earlier).toContainText("Order filter for the furnace");
-  await expect(earlier).toContainText("Done ");
   await shot(page, "07b-todos-earlier");
   // A click, not uncheck(): the row leaves this list the moment it is opened again.
   await earlier.getByLabel("Done: Order filter for the furnace").click();
   await expect.poll(() => db.items.find((i) => i.text === "Order filter for the furnace")?.state).toBe("active");
   await expect(earlier.getByTestId("item")).toHaveCount(0);
-  await expect(page.locator("section", { has: page.getByText("To do", { exact: true }) })).toContainText("Order filter for the furnace");
-  // Keeping a suggested item makes it active
-  await page.getByRole("button", { name: "Keep" }).click();
-  await expect.poll(() => db.items.find((i) => i.text === "Check in with Sam on timing")?.state).toBe("active");
+  await expect(page.locator("section", { has: page.getByText("No date", { exact: true }) })).toContainText("Order filter for the furnace");
+  // An unclear reminder waits for its date; setting one makes it a real reminder
+  await page.getByRole("button", { name: "Set Date" }).click();
+  await page.getByLabel("When").fill("2030-05-01T09:00");
+  await page.getByTestId("item-save").click();
+  await expect.poll(() => db.items.find((i) => i.text === "Check in with Sam on timing")).toMatchObject({ state: "active", type: "reminder", needs_review: false, due_local: "2030-05-01 09:00" });
+  await expect(page.locator("section", { has: page.getByText("Upcoming", { exact: true }) })).toContainText("Check in with Sam on timing");
+  await expect(page.getByRole("heading", { name: "Needs a date" })).toHaveCount(0);
   // Adding one by hand
-  await page.getByPlaceholder("Add a to-do").fill("Buy furnace filters");
-  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByPlaceholder("New To-Do").fill("Buy furnace filters");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Buy furnace filters")).toBeVisible();
 
   // Zeus
   await page.getByRole("link", { name: "Zeus" }).click();
   await expect(page.getByRole("heading", { name: "Zeus", exact: true })).toBeVisible();
-  // An empty chat fits the screen exactly, notices included: nothing to scroll, the question bar at the foot.
+  // An empty chat fits the screen exactly, notices included: nothing to scroll.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0);
   await shot(page, "08-zeus-start");
   await page.getByRole("button", { name: "What decisions and actions are outstanding?" }).click();
@@ -460,40 +451,35 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Settings, in both looks
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByTestId("account-email")).toHaveText("daniel@example.com");
-  await expect(page.getByTestId("usage")).toContainText("4 recordings");
-  await expect(page.getByTestId("heartbeat")).toHaveText("1 min ago");
+  await expect(page.getByTestId("usage")).toContainText("4 recordings this month · 1 hr 20 min");
   // The explanations live on the About page now, not on Settings itself.
-  await expect(page.getByText(/An estimate from this app|Auto uses Claude Haiku|Audio is sent to AssemblyAI|Account id/)).toHaveCount(0);
+  await expect(page.getByText(/estimate|\$|Auto uses Claude Haiku|Audio is sent to AssemblyAI|Account id/)).toHaveCount(0);
   await shot(page, "10-settings");
-  await page.getByTestId("theme").getByRole("button", { name: "Light" }).click();
+  await page.getByTestId("theme").selectOption({ label: "Light" });
   await shot(page, "11-settings-light");
-  await page.getByRole("link", { name: "Home" }).click();
-  await page.getByRole("link", { name: "Action Items" }).click();
-  await expect(page.getByRole("link", { name: "Action Items" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Overdue")).toBeVisible();
+  await page.getByTestId("done").click();
+  await expect(page.getByTestId("note").first()).toBeVisible();
+  await shot(page, "11b-notes-light");
+  await page.getByRole("link", { name: "To-Dos" }).click();
+  await expect(page.getByRole("link", { name: "To-Dos" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Overdue" })).toBeVisible();
   await shot(page, "12-todos-light");
   await page.getByRole("link", { name: "Settings" }).click();
-  await page.getByTestId("theme").getByRole("button", { name: "Dark" }).click();
+  await page.getByTestId("theme").selectOption({ label: "Dark" });
 
   // Trash
   await page.getByTestId("trash-link").click();
-  await expect(page.getByText("Trash is empty.")).toBeVisible();
+  await expect(page.getByText("Empty", { exact: true })).toBeVisible();
   await shot(page, "13-trash");
-  await page.getByRole("link", { name: "Back" }).click();
-  await expect(page.getByTestId("account-email")).toBeVisible();
-
-  // Phone check sits outside the tab bar, so it must offer its own way back
-  await page.getByRole("link", { name: "Phone check" }).click();
-  await expect(page.getByRole("heading", { name: "Phone check" })).toBeVisible();
-  await shot(page, "14-phone-check");
   await page.getByTestId("back").click();
   await expect(page.getByTestId("account-email")).toBeVisible();
 
-  // How it works: everything explained in one place, opened like Phone check
-  await page.getByRole("link", { name: "How it works" }).click();
+  // About: everything explained in one place, with how the server is doing and the estimated cost
+  await page.getByRole("link", { name: "About" }).click();
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveClass(/on/);
-  await expect(page.getByTestId("about-ai")).toContainText("Auto uses Claude Haiku 5.5");
+  await expect(page.getByTestId("heartbeat")).toHaveText("1 min ago");
+  await expect(page.getByTestId("cost")).toHaveText("$0.55");
+  await expect(page.getByTestId("about-ai")).toContainText("Automatic uses Claude Haiku 5.5");
   await expect(page.getByTestId("about-cost")).toContainText("not your AssemblyAI or Claude bill");
   await expect(page.getByTestId("about-privacy")).toContainText("Audio is sent to AssemblyAI");
   await expect(page.getByTestId("about-zeus")).toContainText("Claude Sonnet 5.5");
@@ -508,13 +494,22 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await page.getByTestId("back").click();
   await expect(page.getByTestId("account-email")).toBeVisible();
 
+  // Phone check, opened from About, sits outside the tab bar, so it must offer its own way back
+  await page.getByRole("link", { name: "About" }).click();
+  await page.getByRole("link", { name: "Phone check" }).click();
+  await expect(page.getByRole("heading", { name: "Phone check" })).toBeVisible();
+  await shot(page, "14-phone-check");
+  await page.getByTestId("back").click();
+  await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
+
   // Same for the notification-keys page
   await page.goto("/keys");
   await page.getByTestId("back").click();
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
 
   // Press and hold a conversation: Share, Move to folder, Export
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Notes" }).click();
+  await expect(page).toHaveURL(/\/notes$/);
   const dock = page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" });
   await dock.scrollIntoViewIfNeeded();
   const box = (await dock.boundingBox())!;
@@ -544,11 +539,11 @@ test("walk through every screen with realistic data", async ({ page }) => {
 
   // Share: this test browser has no share sheet, so the summary is copied and the app says so
   await page.getByRole("button", { name: /^Share/ }).click();
-  await expect(page.getByTestId("sheet-message")).toContainText(/copied|would not allow copying/);
+  await expect(page.getByTestId("sheet-message")).toContainText(/copied|Could not share or copy/);
 
   // Move to a new folder
   await page.getByRole("button", { name: /Move to folder/ }).click();
-  await expect(page.getByTestId("folder-choices")).toContainText("No folders yet");
+  await expect(page.getByTestId("folder-choices")).toHaveCount(0);
   await page.getByLabel("New folder name").fill("Dock project");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByTestId("sheet")).toHaveCount(0);
@@ -564,7 +559,8 @@ test("walk through every screen with realistic data", async ({ page }) => {
   // Folders tab: the folder, its count, its conversations; rename; remove one; delete the folder
   await page.getByRole("link", { name: "Folders" }).click();
   await expect(page.getByTestId("folder")).toContainText("Dock project");
-  await expect(page.getByTestId("folder")).toContainText("2 conversations");
+  await expect(page.getByTestId("folder")).toHaveText("Dock project2");
+  await expect(page.getByTestId("unfiled")).toHaveText("Not in a folder2");
   await shot(page, "16-folders");
   await page.getByTestId("folder").click();
   await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
@@ -574,9 +570,9 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await shot(page, "17-folder");
   await page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" }).click();
   await expect(page.getByTestId("note-title")).toHaveText("Call with Sam about the dock");
-  await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Folders" }).click();
-  await page.getByTestId("folder").filter({ hasText: "Dock project" }).click();
+  await expect(page.getByTestId("note-when")).toContainText("Dock project");
+  // Back goes to where it was opened from: the folder.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByTestId("folder-name")).toHaveText("Dock project");
   // Top right of a folder: search, import, and three dots holding Add conversations, Rename folder and Delete folder
   await expect(page.getByRole("button", { name: "Search this folder" })).toBeVisible();
@@ -610,7 +606,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
 
   // Search inside a folder asks the database for this folder only
   await page.getByRole("button", { name: "Search this folder" }).click();
-  await expect(page.getByTestId("search")).toHaveAttribute("placeholder", "Search in Dock repair");
+  await expect(page.getByTestId("search")).toHaveAttribute("placeholder", "Search Dock repair");
   await page.getByTestId("search").fill("survey");
   await expect(page.getByTestId("hit")).toHaveCount(2);
   expect(db.searches.at(-1)).toEqual({ q: "survey", folder: db.folders[0].id });
@@ -647,12 +643,17 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await shot(page, "18-new-folder");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("New folder name")).toHaveCount(0);
-  await expect(page.getByTestId("folder")).toHaveText(/Taxes\s*0 conversations/);
+  await expect(page.getByTestId("folder")).toHaveText("Taxes0");
+  // What is in no folder has a screen of its own, with nothing to rename or delete.
+  await page.getByTestId("unfiled").click();
+  await expect(page.getByTestId("folder-name")).toHaveText("Not in a folder");
+  await expect(page.getByTestId("note")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Folder options" })).toHaveCount(0);
 
   expect(errors, `browser errors: ${errors.join(" | ")}`).toEqual([]);
 });
 
-test("the notices at the top never flash on or off by mistake", async ({ page }) => {
+test("the notifications notice and the overdue badge never flash on or off by mistake", async ({ page }) => {
   const db = await mockBackend(page);
   // A phone with notifications working: permission given, keys set up on the server, a subscription that takes a moment to look up.
   await page.route("**/api/config", (r) => r.fulfill({ json: { supabaseUrl: SUPABASE, supabaseAnonKey: "anon-key", vapidPublicKey: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", missing: [] } }));
@@ -667,7 +668,7 @@ test("the notices at the top never flash on or off by mistake", async ({ page })
     const here: Record<string, boolean> = {};
     (window as unknown as { notices: string[] }).notices = log;
     new MutationObserver(() => {
-      for (const id of ["push-banner", "overdue-banner"]) {
+      for (const id of ["push-banner", "overdue-badge"]) {
         const now = Boolean(document.querySelector(`[data-testid="${id}"]`));
         if (now !== Boolean(here[id])) { here[id] = now; log.push(`${id} ${now ? "shown" : "hidden"}`); }
       }
@@ -675,16 +676,16 @@ test("the notices at the top never flash on or off by mistake", async ({ page })
   });
   const notices = () => page.evaluate(() => (window as unknown as { notices: string[] }).notices);
 
-  await page.goto("/notes");
+  await page.goto("/todos");
   await page.getByLabel("Email").fill("daniel@example.com");
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("note")).toHaveCount(4);
-  await expect(page.getByTestId("overdue-banner")).toBeVisible();
+  await expect(page.getByTestId("item").first()).toBeVisible();
+  await expect(page.getByTestId("overdue-badge")).toBeVisible();
   // Long enough for the notifications check (half a second here) to have finished.
   await page.waitForTimeout(1200);
   // Opening the app: notifications are on, so their notice must never have appeared, not even for a moment.
-  expect(await notices()).toEqual(["overdue-banner shown"]);
+  expect(await notices()).toEqual(["overdue-badge shown"]);
 
   // The phone wakes with no connection yet. Nothing is known to have changed, so nothing on screen may change.
   db.offline = true;
@@ -693,14 +694,14 @@ test("the notices at the top never flash on or off by mistake", async ({ page })
   await expect.poll(() => db.dropped["/rest/v1/push_subscriptions"] ?? 0, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await expect.poll(() => db.dropped["/rest/v1/items"] ?? 0, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
   await page.waitForTimeout(500);
-  expect(await notices()).toEqual(["overdue-banner shown"]);
-  await expect(page.getByTestId("overdue-banner")).toContainText("1 overdue reminder");
+  expect(await notices()).toEqual(["overdue-badge shown"]);
+  await expect(page.getByTestId("overdue-badge")).toHaveText("1");
 
   // Back online, the next look confirms the same state, still without a flicker.
   db.offline = false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.waitForTimeout(1200);
-  expect(await notices()).toEqual(["overdue-banner shown"]);
+  expect(await notices()).toEqual(["overdue-badge shown"]);
 });
 
 test("Zeus asks before removing an item or marking it done, and names the item from the database", async ({ page }) => {
@@ -714,12 +715,12 @@ test("Zeus asks before removing an item or marking it done, and names the item f
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByLabel("Ask Zeus").fill("Remove the survey to-do and mark the county call done");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
 
   const cards = page.getByTestId("zeus-confirm");
   await expect(cards).toHaveCount(2);
   await expect(cards.nth(0)).toContainText("Remove: Email Sam the property survey?");
-  await expect(cards.nth(1)).toContainText("Mark done: Call the county about the permit?");
+  await expect(cards.nth(1)).toContainText("Mark Done: Call the county about the permit?");
   await expect(page.getByTestId("turn-assistant")).toContainText("Each is waiting for your tap.");
   await expect(page.getByTestId("turn-assistant")).not.toContainText("confirm:");
   // Nothing has changed yet.
@@ -731,7 +732,7 @@ test("Zeus asks before removing an item or marking it done, and names the item f
   await expect.poll(() => db.items.find((i) => i.id === SURVEY)?.state).toBe("dismissed");
   await expect(cards).toHaveCount(1);
 
-  await cards.nth(0).getByRole("button", { name: "Keep as is" }).click();
+  await cards.nth(0).getByRole("button", { name: "Keep" }).click();
   await expect(page.getByTestId("turn-assistant")).toContainText("Not changed: Call the county about the permit");
   await expect(cards).toHaveCount(0);
   expect(db.items.find((i) => i.id === COUNTY)?.state).toBe("active");
@@ -743,7 +744,7 @@ test("Zeus asks before removing an item or marking it done, and names the item f
   expect(saved).toContain("Not changed: Call the county about the permit");
   expect(saved).not.toContain("\u27E6");
   await page.reload();
-  await page.getByRole("button", { name: "History" }).click();
+  await page.getByRole("button", { name: "Earlier chats" }).click();
   await page.getByTestId("saved-chat").click();
   await expect(page.getByTestId("turn-assistant")).toContainText("✓ Removed: Email Sam the property survey");
   await expect(cards).toHaveCount(0);
@@ -761,7 +762,7 @@ test("every change Zeus makes has an Undo, and an answer can be stopped", async 
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByLabel("Ask Zeus").fill("Reword the county call");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("turn-assistant")).not.toContainText("undo:");
   await page.getByTestId("zeus-undo").click();
   await expect(page.getByTestId("turn-assistant")).toContainText("reworded · Undone");
@@ -773,11 +774,11 @@ test("every change Zeus makes has an Undo, and an answer can be stopped", async 
   await page.unroute("**/api/zeus");
   await page.route("**/api/zeus", () => new Promise(() => {}));
   await page.getByLabel("Ask Zeus").fill("Summarise everything");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await page.getByTestId("zeus-stop").click();
   await expect(page.getByTestId("turn-assistant").last()).toContainText("(Stopped.)");
   await expect(page.getByTestId("zeus-stop")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Ask" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 });
 
 test("before the setup script is run again, Done works as it used to", async ({ page }) => {
@@ -793,7 +794,7 @@ test("before the setup script is run again, Done works as it used to", async ({ 
   await expect(done).toContainText("Order filter for the furnace");
   await expect(page.getByText("Done today", { exact: true })).toHaveCount(0);
   // Open items still load, and ticking still works.
-  await expect(page.getByText("Overdue")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overdue" })).toBeVisible();
   await page.getByLabel("Done: Email Sam the property survey").check();
   await expect.poll(() => db.items.find((i) => i.text === "Email Sam the property survey")?.state).toBe("done");
   await expect(done.getByTestId("item")).toHaveCount(3);
@@ -844,7 +845,7 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // Press and hold the dock call, then Merge with…
+  // Press and hold the dock call, then Merge
   await page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" }).click({ button: "right" });
   await page.getByTestId("merge-with").click();
   await expect(page).toHaveURL(/\/merge\?with=/);
@@ -858,7 +859,7 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(segs).toHaveCount(2);
   await expect(segs.nth(0)).toContainText("1. Call with Sam about the dock");
   await expect(segs.nth(1)).toContainText("2. 2027 Budget Review");
-  await expect(segs.nth(1).getByTestId("merge-seam")).toContainText(/Begins .* after the one above ended/);
+  await expect(segs.nth(1).getByTestId("merge-seam")).toContainText(/hr .* after the one above/);
   await expect(page.getByTestId("merge-summary")).toContainText("4 speakers");
   await shot(page, "20-merge-preview");
   await segs.nth(1).getByLabel("Speaker A in 2027 Budget Review: Equipment and Fuel").selectOption("A");
@@ -881,21 +882,21 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(seams).toHaveCount(2);
   await expect(seams.nth(0)).toContainText("Recording 1 of 2: Call with Sam about the dock");
   await expect(seams.nth(1)).toContainText("Recording 2 of 2: 2027 Budget Review");
-  await expect(seams.nth(1)).toContainText(/· 23 h \d+ m after recording 1 ended/);
+  await expect(seams.nth(1)).toContainText(/· 23 hr \d+ min after recording 1 ended/);
   await expect(page.getByTestId("transcript")).toContainText("3 speakers");
   await shot(page, "21-merged-transcript");
 
   // One player for the whole merged conversation: a line from the second recording plays at its place on the joined timeline.
   await expect(page.getByTestId("player")).toBeVisible();
   await page.getByTestId("line").filter({ hasText: "Fuel is the line that moved most" }).click();
-  await expect(page.getByTestId("player-time")).toContainText("00:18:06 /");
+  await expect(page.getByTestId("player-time")).toContainText(/^18:06/);
 
   // The to-dos came across, with their place in the merged timeline.
   const survey = db.items.find((i) => i.recording_id === "dddddddd-0000-4000-8000-000000000001" && i.text === "Email Sam the property survey");
   expect(survey?.at_ms).toBe(412000);
 
-  // The originals are in Trash, marked as merged, and gone from Home.
-  await page.getByRole("link", { name: "Home" }).click();
+  // The originals are in Trash, marked as merged, and gone from Notes.
+  await page.getByRole("link", { name: "Notes" }).click();
   await expect(page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" })).toHaveCount(0);
   await expect(page.getByTestId("note").filter({ hasText: "Dock repair and the 2027 budget" })).toHaveCount(1);
   await page.goto("/trash");
@@ -922,7 +923,7 @@ test("the lock screen's player controls drive the app's player, and a recording 
   });
   const press = (action: string, d: object = {}) => page.evaluate(([a, x]) => (window as unknown as { buttons: Record<string, (d: object) => void> }).buttons[a as string](x as object), [action, d] as const);
   const lock = () => page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title ?? null, state: navigator.mediaSession.playbackState, play: Boolean((window as unknown as { buttons: Record<string, unknown> }).buttons.play) }));
-  const at = async () => ((await page.getByTestId("player-time").textContent()) ?? "").split(" /")[0].split(":").reduce((t, x) => t * 60 + Number(x), 0);
+  const at = async () => ((await page.getByTestId("player-time").locator("span").first().textContent()) ?? "0:0").split(":").reduce((t, x) => t * 60 + Number(x), 0);
 
   await page.goto(`/notes/${REC.dock}`);
   await page.getByLabel("Email").fill("daniel@example.com");
@@ -951,9 +952,14 @@ test("the lock screen's player controls drive the app's player, and a recording 
   await page.getByTestId("record-button").click();
   await expect(page.getByTestId("bar-timer")).toBeVisible();
   await expect.poll(lock).toEqual({ title: "Recording", state: "none", play: true });
-  await page.getByRole("link").filter({ hasText: "Call with Sam about the dock" }).first().click();
+  await page.getByTestId("recording-close").click();
+  await expect(page.getByTestId("strip")).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  await page.getByRole("link", { name: "Notes" }).click();
+  await page.getByTestId("note").filter({ hasText: "Call with Sam about the dock" }).click();
   await page.getByTestId("tab-transcript").click();
-  await expect(toggle).toBeDisabled();
+  await expect(page.getByTestId("transcript")).toBeVisible();
+  await expect(toggle).toHaveCount(0);
   expect((await lock()).title).toBe("Recording"); // opening a conversation does not take the band away
   await page.getByTestId("stop-button").click();
   await expect.poll(lock).toEqual({ title: null, state: "none", play: false });
