@@ -366,13 +366,14 @@ test("the app shows and steers the recording that Safari makes, and lists it whe
 async function nativeRecorder(page: Page, bytes: number) {
   await page.addInitScript((bytes) => {
     const saved = JSON.parse(sessionStorage.getItem("native") ?? "null") as { phase: string; done: object[] } | null;
+    const startedAt = Date.now() - 61_000;
     const app = { phase: saved?.phase ?? "idle", done: saved?.done ?? [], asked: [] as string[], refuse: false };
     const keep = () => sessionStorage.setItem("native", JSON.stringify({ phase: app.phase, done: app.done }));
-    const status = () => ({ phase: app.phase, held: false, activeMs: app.phase === "idle" ? 0 : 61_000, startedAt: Date.now() - 61_000, bytes: 0, level: 0.5 });
+    const status = () => ({ phase: app.phase, held: false, activeMs: app.phase === "idle" ? 0 : 61_000, startedAt, bytes: 0, level: 0.5 });
     const voiceNotes = () => (window as unknown as { voiceNotes: { heard: (s: object) => void; collect: () => Promise<void> } }).voiceNotes;
     const finish = async () => {
       app.phase = "idle";
-      app.done = [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", startedAt: Date.now() - 61_000, timeZone: "America/New_York", reason: "stopped",
+      app.done = [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", startedAt, timeZone: "America/New_York", reason: "stopped",
         parts: [{ id: "aaaaaaaa-0000-4000-8000-00000000000a", mimeType: "audio/mp4", bytes, durationMs: 61_000 }] }];
       keep();
       await voiceNotes().collect();
@@ -411,6 +412,10 @@ test("the iPhone app's own recorder is shown and steered here, survives a reload
   await expect(page.getByTestId("bar-timer")).toContainText("Recording");
   await page.evaluate(() => (window as unknown as App).app.pause()); // on the lock screen
   await expect(page.getByTestId("bar-timer")).toContainText("Paused");
+  // Put away and opened again while paused: the sound so far is still drawn.
+  await page.getByTestId("recording-close").click();
+  await page.getByTestId("strip-open").click();
+  await expect(page.getByTestId("levels")).toBeVisible();
 
   await page.reload();
   await expect(page.getByTestId("strip")).toContainText("Paused");

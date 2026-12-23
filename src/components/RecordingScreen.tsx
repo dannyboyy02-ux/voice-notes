@@ -43,17 +43,21 @@ export function QuietWarning({ className = "" }: { className?: string }) {
 }
 
 const BARS = 47;
+/** The last bars drawn, and for which recording, so they are still there when the screen is opened again. */
+let drawn: { of: number; bars: number[] } = { of: 0, bars: [] };
 /** The sound itself, as it is heard: nothing moves unless the microphone is really picking something up. */
-function Levels({ still }: { still: boolean }) {
+function Levels({ still, of }: { still: boolean; of: number }) {
   const { level } = useRecorder();
-  const [bars, setBars] = useState<number[]>([]);
+  const [bars, setBars] = useState<number[]>(() => (drawn.of === of ? drawn.bars : []));
   useEffect(() => {
     const t = setInterval(() => {
       const now = level();
-      if (now !== null) setBars((b) => [...b.slice(1 - BARS), now]);
+      if (now === null) return;
+      drawn = { of, bars: [...(drawn.of === of ? drawn.bars : []).slice(1 - BARS), now] };
+      setBars(drawn.bars);
     }, 90);
     return () => clearInterval(t);
-  }, [level]);
+  }, [level, of]);
   // A recording made in Safari sends no sound level here, so none is drawn.
   if (!bars.length) return <div className="levels" />;
   return (
@@ -95,7 +99,7 @@ export default function RecordingScreen() {
       </div>
       <div className="recording-middle">
         <div className={`recording-clock${still ? " still" : ""}`} role="timer" data-testid="timer">{runningClock(recorded)}</div>
-        <Levels still={still} />
+        <Levels key={view?.startedAt ?? 0} of={view?.startedAt ?? 0} still={still} />
       </div>
       {recording && (view?.notice || view?.quietStopIn != null) && (
         <div className="recording-notes">
