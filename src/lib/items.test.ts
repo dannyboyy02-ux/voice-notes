@@ -4,7 +4,7 @@ import { buildItemRows, onlyNewItems, sameItem, sameTask } from "./items";
 
 const rec = { id: "rec-1", user_id: "user-1", started_at: "2026-11-10T19:05:00.000Z", time_zone: "America/New_York" };
 const base = { said: null, quote: null, at_ms: null, needs_review: false };
-const extraction = (items: ExtractionResult["items"]): ExtractionResult => ({ title: "t", summary: "s", confidence: "high", items });
+const extraction = (items: ExtractionResult["items"]): ExtractionResult => ({ title: "t", summary: "s", confidence: "high", items, speakers: [] });
 
 describe("buildItemRows", () => {
   it("makes a clear to-do active with no date", () => {

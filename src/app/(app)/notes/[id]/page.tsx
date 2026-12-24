@@ -16,6 +16,7 @@ import { InnerTop } from "@/components/ScreenTop";
 import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
+import WhoIsThis from "@/components/WhoIsThis";
 import { api } from "@/lib/client/supabase";
 import { dateTime, duration, runningClock, when } from "@/lib/format";
 import { readPieces, seamText } from "@/lib/merge";
@@ -24,11 +25,15 @@ import { explainFailure } from "@/lib/pipeline/explain";
 import { statusLabel } from "@/lib/pipeline/steps";
 import { currentLine, sourcesFor } from "@/lib/playback";
 import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
+import { decline, questionOf } from "@/lib/who";
 import { undoValues } from "@/lib/swipes";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
 // The chat is loaded only when its tab is opened, so a conversation opens without it.
 const ZeusChat = dynamic(() => import("@/components/ZeusChat"), { loading: () => <p className="muted">Loading…</p> });
+
+/** How long after a conversation is ready a question about its voices may still come. */
+const SETTLE_MS = 60_000;
 
 type Tab = "summary" | "transcript" | "zeus";
 const TABS: { id: Tab; label: string }[] = [
@@ -98,7 +103,11 @@ function Note() {
   }, [db, folderId]);
 
   const processing = !!rec && rec.status !== "ready" && rec.status !== "failed";
-  useLive(load, processing ? 3000 : null);
+  const labels = [...new Set(lines.map((l) => l.speaker))];
+  const question = rec && !processing ? questionOf(labels, rec) : null;
+  // Voices are compared alongside the summary and may be done a little after it.
+  const settling = rec?.status === "ready" && !question && !!rec.ready_at && now - new Date(rec.ready_at).getTime() < SETTLE_MS && labels.some((l) => !readNames(rec.speaker_names)[l]);
+  useLive(load, processing ? 3000 : settling ? 5000 : null);
 
   const { engaged, recording } = useRecorder();
   // The audio: one player for the whole conversation (a merged one plays each original's stretch in turn).
@@ -159,9 +168,21 @@ function Note() {
     const { error } = await db.from("recordings").update({ speaker_names: next }).eq("id", id);
     if (error) return error.message.includes("speaker_names") ? "Naming speakers needs the newest database script. Run supabase/setup.sql once." : `Could not save: ${error.message}`;
     setRec((r) => (r ? { ...r, speaker_names: next } : r));
-    // Naming a speaker also teaches the app their voice, when voice recognition is set up (best effort).
-    void api(`/api/voices`, { recordingId: id, names: next }).catch(() => {});
+    // Other conversations may have the same voice.
+    void api("/api/voices", {}).catch(() => {});
     return null;
+  };
+  const answer = async (yes: boolean) => {
+    if (!question) return;
+    if (yes) {
+      const failed = await saveNames({ ...names, [question.speaker]: question.name });
+      if (failed) notify("Could not save. Check the connection and try again.");
+      return;
+    }
+    const declined_names = decline(rec.declined_names, question.speaker, question.name);
+    const { error } = await db.from("recordings").update({ declined_names }).eq("id", id);
+    if (error) return notify("Could not save. Check the connection and try again.");
+    setRec((r) => (r ? { ...r, declined_names } : r));
   };
   const saveTitle = async () => {
     const clean = (titleDraft ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -202,7 +223,6 @@ function Note() {
         </div>
       </section>
     );
-  const labels = [...new Set(lines.map((l) => l.speaker))];
 
   return (
     <>
@@ -242,6 +262,8 @@ function Note() {
       )}
 
       {tab !== "zeus" && sources.length > 0 && !recording && <AboveBar><PlayerBar player={player} totalMs={totalMs} /></AboveBar>}
+
+      {question && tab !== "zeus" && <WhoIsThis key={`${question.speaker} ${question.name}`} question={question} player={sources.length && !engaged ? player : null} onAnswer={answer} />}
 
       {tab === "summary" && (
         <>
