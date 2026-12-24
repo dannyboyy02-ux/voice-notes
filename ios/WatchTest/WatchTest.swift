@@ -185,10 +185,18 @@ final class WatchTest: XCTestCase {
         for _ in 0..<10 where !face.staticTexts["New"].exists { face.swipeLeft(); sleep(1) }
         middle.tap()
         choose(face.buttons["Data Rich"])
-        choose(face.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'GET-Infograph-'")).firstMatch)
+        if #available(watchOS 27, *) {
+            choose(face.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'GET-Infograph-'")).firstMatch)
+        } else {
+            choose(face.cells.matching(NSPredicate(format: "label BEGINSWITH 'Infograph,'")).firstMatch.buttons["Add"].firstMatch)
+        }
+        sleep(3)
+        note("11 face added")
         for place in ["Top Left complication", "Sub-dial Right complication"] {
             let spot = face.buttons[place].firstMatch
-            XCTAssertTrue(spot.waitForExistence(timeout: 30), "no \(place):\n\(face.debugDescription)")
+            let there = spot.waitForExistence(timeout: 30)
+            if !there { note("no \(place)") }
+            XCTAssertTrue(there, "no \(place):\n\(face.debugDescription)")
             for _ in 0..<5 where spot.frame.midX > face.frame.maxX { face.swipeLeft(); sleep(1) }
             spot.tap()
             choose(face.cells["AppGroupCell -- Voice Notes"])
