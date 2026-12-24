@@ -1,76 +1,100 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { readPieces } from "../merge";
-import { readNames } from "../speakers";
-import { adminDb } from "./db";
-import { appUrl, need } from "./env";
+import { readNames, type SpeakerNames } from "../speakers";
+import { assignVoices, type Identified, type TimedLine } from "../voices";
+import { adminDb, AUDIO_BUCKET } from "./db";
 
 /**
- * Which conversations still have to be compared with the voices of the people the owner has named. How anyone
- * sounds is worked out from the audio while comparing (voice-listen.ts) and is never kept: what is kept is the
- * name to ask about, and which names a conversation was compared with.
+ * Voice recognition through pyannoteAI (https://docs.pyannote.ai). Optional: everything here does nothing
+ * unless PYANNOTE_API_KEY is set in Vercel, and a failure never stops a recording from being processed.
  */
-export type Rec = {
-  id: string; user_id: string; storage_path: string | null; merged_from: unknown; speakers: number | null; speaker_names: unknown; declined_names: unknown;
-  /** The names it was compared with, in small letters. */
-  voices_checked: string[] | null;
-  voices_tries: number; voices_at: string | null;
-};
-export type Person = { name: string; /** Where they are heard, newest first. */ heardIn: { rec: Rec; speaker: string }[] };
+const API = "https://api.pyannote.ai/v1";
+export const MODEL = "precision-2";
+/** Matches below this confidence (0-100) leave the speaker unnamed rather than risk a wrong name. */
+const MATCH_THRESHOLD = 60;
+/** A recognition job not answered in this long is given up. */
+const JOB_GIVE_UP_MS = 30 * 60_000;
 
-/** Comparing again after this long, if the last try did not finish, and three tries at most. */
-const RETRY_MS = 10 * 60_000;
-const MAX_TRIES = 3;
-const COLUMNS = "id, user_id, storage_path, merged_from, speakers, speaker_names, declined_names, voices_checked, voices_tries, voices_at, deleted_at, status, is_test";
+export const voicesEnabled = () => Boolean(process.env.PYANNOTE_API_KEY?.trim());
 
-/** The people named in conversations whose audio is still kept, and the conversations not yet compared with all of them, newest first. */
-export async function toCompare(userId: string): Promise<{ people: Person[]; due: Rec[] }> {
-  const { data, error } = await adminDb().from("recordings").select(COLUMNS).eq("user_id", userId).order("started_at", { ascending: false }).limit(1000);
-  // A database from before this has nothing to compare.
-  if (error) return { people: [], due: [] };
-  const all = (data ?? []) as (Rec & { deleted_at: string | null; status: string; is_test: boolean })[];
-  const kept = new Set(all.filter((r) => r.storage_path).map((r) => r.id));
-  const usable = all.filter((r) => !r.deleted_at && !r.is_test && ["transcribed", "extracting", "ready"].includes(r.status)
-    // A merged conversation's sound is in the recordings it was made from.
-    && (kept.has(r.id) || readPieces(r.merged_from)?.some((p) => kept.has(p.recording_id))));
-  const people = new Map<string, Person>();
-  for (const rec of usable) {
-    for (const [speaker, name] of Object.entries(readNames(rec.speaker_names))) {
-      const person = people.get(name.toLowerCase()) ?? { name, heardIn: [] };
-      person.heardIn.push({ rec, speaker });
-      people.set(name.toLowerCase(), person);
-    }
+export async function pyannote<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API}/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { authorization: `Bearer ${process.env.PYANNOTE_API_KEY?.trim()}`, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`pyannoteAI ${res.status}: ${text.slice(0, 300)}`);
+  return JSON.parse(text) as T;
+}
+
+export type Job<O> = { jobId?: string; id?: string; status: string; output?: O };
+export const jobIdOf = (j: Job<unknown>) => j.jobId ?? j.id ?? "";
+
+export async function signed(path: string): Promise<string> {
+  const { data, error } = await adminDb().storage.from(AUDIO_BUCKET).createSignedUrl(path, 3600);
+  if (error || !data) throw new Error(`Could not sign the audio: ${error?.message ?? "no link"}`);
+  return data.signedUrl;
+}
+
+/** Waits for a short pyannoteAI job (a voiceprint takes seconds). */
+export async function waitFor<O>(jobId: string, limitMs = 60_000): Promise<O> {
+  const until = Date.now() + limitMs;
+  while (Date.now() < until) {
+    const job = await pyannote<Job<O>>(`jobs/${jobId}`);
+    if (job.status === "succeeded" && job.output) return job.output;
+    if (job.status === "failed" || job.status === "canceled") throw new Error(`pyannoteAI job ${job.status}`);
+    await new Promise((r) => setTimeout(r, 2000));
   }
-  const due = usable.filter((r) =>
-    (r.speakers ?? Infinity) > Object.keys(readNames(r.speaker_names)).length
-    && [...people].some(([key, p]) => !r.voices_checked?.includes(key) && p.heardIn.some((h) => h.rec !== r))
-    && r.voices_tries < MAX_TRIES && (!r.voices_at || Date.now() - Date.parse(r.voices_at) > RETRY_MS));
-  return { people: [...people.values()], due };
+  throw new Error("pyannoteAI did not answer in time");
 }
 
-// ---- Asking the listening route to work
-
-const PASS_SECONDS = 60;
-const sign = (until: string) => createHmac("sha256", need("SUPABASE_SERVICE_ROLE_KEY")).update(`voices.listen.${until}`).digest("hex");
-
-/** A pass only this server can make, good for a minute. */
-export const listenPass = (now = Date.now()) => { const until = String(now + PASS_SECONDS * 1000); return `${until}.${sign(until)}`; };
-export function passIsGood(pass: string | null, now = Date.now()): boolean {
-  const [, until, mac] = /^(\d{13})\.([0-9a-f]{64})$/.exec(pass ?? "") ?? [];
-  if (!until || Number(until) < now || Number(until) > now + PASS_SECONDS * 1000) return false;
-  return timingSafeEqual(Buffer.from(mac, "hex"), Buffer.from(sign(until), "hex"));
+/** Sends a new recording to be matched against the voices remembered. Called once its transcript is saved. */
+export async function startRecognition(rec: { id: string; user_id: string; storage_path: string | null; speaker_names?: unknown }): Promise<boolean> {
+  if (!voicesEnabled() || !rec.storage_path?.startsWith(`${rec.user_id}/`) || Object.keys(readNames(rec.speaker_names)).length) return false;
+  const db = adminDb();
+  const { data: voices } = await db.from("voices").select("id, voiceprint").eq("user_id", rec.user_id).limit(50);
+  if (!voices?.length) return false;
+  const job = await pyannote<Job<never>>("identify", {
+    url: await signed(rec.storage_path),
+    model: MODEL,
+    voiceprints: (voices as { id: string; voiceprint: string }[]).map((v) => ({ label: v.id, voiceprint: v.voiceprint })),
+    matching: { threshold: MATCH_THRESHOLD, exclusive: true },
+  });
+  await db.from("recordings").update({ voice_job: jobIdOf(job), voice_job_at: new Date().toISOString() }).eq("id", rec.id);
+  return true;
 }
+
+type IdentifyOutput = { identification?: { start: number; end: number; match?: string | null }[] };
 
 /**
- * Starts comparing if there is anything to compare. Never in the way: a failure is noted in the log, and the
- * next time the app opens it is tried again.
+ * Checks a recognition job, and when it has answered, names the speakers it recognised (never overwriting a
+ * name the owner gave meanwhile). Returns what happened, for the worker's log.
  */
-export async function askToListen(userId: string, req?: Request): Promise<void> {
-  try {
-    if (!(await toCompare(userId)).due.length) return;
-    const res = await fetch(`${appUrl(req)}/api/voices/listen`, { method: "POST", headers: { "x-listen-pass": listenPass() }, signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) console.warn("voices: listening did not start", res.status);
-  } catch (e) {
-    console.warn("voices: listening did not start", e instanceof Error ? e.message : String(e));
+export async function checkRecognition(rec: { id: string; user_id: string; voice_job: string; voice_job_at: string | null }): Promise<string> {
+  const db = adminDb();
+  const clear = () => db.from("recordings").update({ voice_job: null, voice_job_at: null }).eq("id", rec.id);
+  const job = await pyannote<Job<IdentifyOutput>>(`jobs/${rec.voice_job}`);
+  if (job.status === "failed" || job.status === "canceled") { await clear(); return `recognition ${job.status}`; }
+  if (job.status !== "succeeded" || !job.output) {
+    if (rec.voice_job_at && Date.now() - Date.parse(rec.voice_job_at) > JOB_GIVE_UP_MS) { await clear(); return "recognition given up"; }
+    return "recognition waiting";
   }
+  const [{ data: lines }, { data: voices }, { data: now }] = await Promise.all([
+    db.from("utterances").select("speaker, start_ms, end_ms").eq("recording_id", rec.id).order("idx"),
+    db.from("voices").select("id, name").eq("user_id", rec.user_id),
+    db.from("recordings").select("speaker_names").eq("id", rec.id).maybeSingle(),
+  ]);
+  const segments: Identified[] = (job.output.identification ?? []).map((s) => ({ start: s.start, end: s.end, match: s.match ?? null }));
+  const byVoice = assignVoices((lines ?? []) as TimedLine[], segments);
+  const nameOf = new Map(((voices ?? []) as { id: string; name: string }[]).map((v) => [v.id, v.name]));
+  const current = readNames((now as { speaker_names?: unknown } | null)?.speaker_names);
+  const next: SpeakerNames = { ...current };
+  let found = 0;
+  for (const [label, voiceId] of Object.entries(byVoice)) {
+    const name = nameOf.get(voiceId);
+    if (name && !next[label] && !Object.values(next).includes(name)) { next[label] = name; found++; }
+  }
+  await db.from("recordings").update({ voice_job: null, voice_job_at: null, ...(found ? { speaker_names: next } : {}) }).eq("id", rec.id);
+  return `recognised ${found} speaker${found === 1 ? "" : "s"}`;
 }

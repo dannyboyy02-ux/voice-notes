@@ -118,8 +118,7 @@ export default function AboutPage() {
           <li>Tap a speaker&apos;s name, or <b>Name Speakers</b>, to name them once. The name is used everywhere: the transcript, the summary, to-dos, Share, Export and Zeus.</li>
           <li>Names you use are given to the transcriber as words to listen for, so they are spelled right in later recordings.</li>
           <li>Tap a conversation&apos;s title to rename it. Tap a to-do or reminder to change its wording or time, or to remove it.</li>
-          <li>When a speaker sounds like someone you have named, or the conversation says who they are (&quot;Thanks, Sam&quot;, &quot;This is Sam from accounting&quot;), the conversation asks, as in &quot;Is Speaker B Sam?&quot;. Nobody is named until you say yes, and a name already given is never replaced.</li>
-          <li>A voice is recognized from conversations of the last 30 days, while their audio is kept. Someone you record at least once a month stays recognized.</li>
+          <li>With voice recognition on, naming a speaker also keeps a voiceprint, and later recordings put that name on the speaker by themselves. A name already given is never replaced. Forget a voice in Settings at any time. To switch it on, add a pyannoteAI key as PYANNOTE_API_KEY in the Vercel project and redeploy.</li>
         </ul>
       </section>
 
@@ -178,7 +177,7 @@ export default function AboutPage() {
           <li>When you ask Zeus a question, the relevant transcripts, summaries and items are sent to the Claude API too.</li>
           <li>AssemblyAI&apos;s copy of the transcript is deleted as soon as the transcript is saved in this app, usually within a minute of it being ready.</li>
           <li>Audio is deleted from storage 30 days after processing. Transcripts and items stay in this app until you delete the conversation.</li>
-          <li>Voices are compared by this app&apos;s own server, not by a voice service, and no voiceprint is saved. To compare, the server listens to a few seconds of each speaker, works out in memory who sounds alike, and throws that away. Only the name to ask you about is kept. Some places have laws about comparing voices even so.</li>
+          <li>With voice recognition on, a few seconds of a named speaker&apos;s voice are sent to pyannoteAI once to make a voiceprint (the clip is then deleted), and new recordings are sent there to be matched. A voiceprint identifies a person: ask before keeping one of someone else&apos;s voice.</li>
           <li>Recording other people can require their consent where you are.</li>
         </ul>
       </section>

@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import AppleWatch from "@/components/AppleWatch";
 import { lastMainScreen, useApp } from "@/components/AppShell";
 import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon } from "@/components/icons";
+import Voices from "@/components/Voices";
 import { forgetReminders } from "@/lib/client/reminders";
 import { forgetWatch } from "@/lib/client/watch";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
@@ -109,6 +110,7 @@ export default function SettingsPage() {
         </div>
       </section>
       <AppleWatch />
+      <Voices />
 
       <section className="section">
         <h2>To-Dos</h2>

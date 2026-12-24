@@ -44,7 +44,7 @@ export function sttHookSecret(): string {
   return createHmac("sha256", need("ASSEMBLYAI_API_KEY")).update("voice-notes stt hook v1").digest("hex");
 }
 
-/** The names worth teaching the speech service: speakers named before. Up to 100, each at most 6 words. */
+/** The names worth teaching the speech service: names of remembered voices and speakers named before. Up to 100, each at most 6 words. */
 export function keytermsFrom(names: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

@@ -48,8 +48,7 @@ function seed() {
   return { recordings, items, utterances, folders: [] as Row[], settings: { model_mode: "auto", apple_reminders: true } as Row, searches: [] as Row[], oldSearch: false, offline: false, dropped: {} as Record<string, number>, zeusAsked: [] as Row[], actions: [] as Row[],
     zeusReply: "Two things are outstanding.\n\n1. Email Sam the property survey.\n2. Call the county about the permit, due tomorrow morning.\n\n✓ Added reminder: Call Sam (Fri 13 Nov, 3:00 PM)\n",
     itemPatches: [] as Row[],
-    // How often the app said that someone was named, and whether saving a recording fails.
-    voices: 0, saveDown: false,
+    voices: [] as Row[],
     // Plays a database set up before completion times existed: no done_at column.
     noDoneAt: false };
 }
@@ -62,7 +61,7 @@ async function mockBackend(page: Page) {
   await page.route("**/api/config", (r) => json(r, { supabaseUrl: SUPABASE, supabaseAnonKey: "anon-key", vapidPublicKey: null, missing: [] }));
   await page.route("**/api/sync", (r) => json(r, { ok: true, userId: USER_ID, missing: [], databaseReady: true }));
   await page.route("**/api/kick", (r) => json(r, { accepted: true }, 202));
-  await page.route("**/api/voices", (r) => { db.voices++; return json(r, { ok: true }, 202); });
+  await page.route("**/api/voices", (r) => { db.voices.push(r.request().postDataJSON() as Row); return json(r, { ok: true, enrolled: 0 }); });
   await page.route("**/api/recordings/*/action", (r) => {
     db.actions.push({ id: new URL(r.request().url()).pathname.split("/")[3], ...(r.request().postDataJSON() as Row) });
     return json(r, { ok: true });
@@ -104,8 +103,7 @@ async function mockBackend(page: Page) {
     if (url.pathname === "/rest/v1/recordings") {
       if (req.method() === "PATCH") {
         // As in supabase/setup.sql, the phone may change only these columns of a recording.
-        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at", "title", "speaker_names", "declined_names"].includes(c));
-        if (db.saveDown) return json(route, { message: "server" }, 500);
+        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at", "title", "speaker_names"].includes(c));
         if (bad.length) return json(route, { code: "42501", message: `permission denied for table recordings (${bad.join(", ")})` }, 403);
         const ids = inList("id") ?? [eq("id")];
         db.recordings = db.recordings.map((r) => (ids.includes(r.id as string) ? { ...r, ...(req.postDataJSON() as Row) } : r));
@@ -264,8 +262,7 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("line").first()).toContainText("Dan");
   await expect(page.getByText("Speaker B")).toHaveCount(0);
   expect(db.recordings.find((r) => r.id === REC.dock)!.speaker_names).toEqual({ A: "Dan", B: "Sam" });
-  // Other conversations are compared with the voices just named.
-  await expect.poll(() => db.voices).toBe(1);
+  await expect.poll(() => db.voices.at(-1)).toEqual({ recordingId: REC.dock, names: { A: "Dan", B: "Sam" } });
   await shot(page, "05d-named");
 
   // The title: tap to rename.
@@ -917,8 +914,9 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(page.getByTestId("trashed-merged")).toHaveCount(2);
 });
 
-/** A minute of real (silent) audio behind every signed link, so playback actually runs. */
-async function silentAudio(page: Page) {
+test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
+  await mockBackend(page);
+  // A minute of real (silent) audio, so playback actually runs.
   const rate = 8000, n = rate * 60, wav = Buffer.alloc(44 + n, 128);
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + n, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
   wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(n, 40);
@@ -927,11 +925,6 @@ async function silentAudio(page: Page) {
     const from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : wav.length - 1;
     return route.fulfill({ status: m ? 206 : 200, body: wav.subarray(from, to + 1), headers: { "content-type": "audio/wav", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${from}-${to}/${wav.length}` } : {}) } });
   });
-}
-
-test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
-  await mockBackend(page);
-  await silentAudio(page);
   // Stands in for the lock screen: keeps the buttons the app hands to the phone, so the test can press them.
   await page.addInitScript(() => {
     const buttons: Record<string, ((d: object) => void) | null> = {};
@@ -1059,7 +1052,6 @@ for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one
   db.recordings[0].duration_ms = 52_500_000;
   db.folders.push({ id: "cccccccc-0000-4000-8000-000000000001", user_id: USER_ID, name: "Ohio inbound and storage trailers", created_at: new Date().toISOString() });
   db.recordings.find((r) => r.id === REC.dock)!.folder_id = "cccccccc-0000-4000-8000-000000000001";
-  Object.assign(db.recordings.find((r) => r.id === REC.dock)!, { heard_names: { B: { name: "Christopher Montgomery-Fitzgerald", at_ms: 417000, quote: "Great. Then I can start the 16th." } } });
   await page.addInitScript((px) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), size);
   await page.setViewportSize({ width, height: 844 });
   /** What spilled onto a second line, and, among the app's own words, what was cut short. */
@@ -1091,7 +1083,7 @@ for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one
   await page.getByTestId("about-link").click();
   await expect(page.getByTestId("cost")).toContainText("$");
   expect(await faults(true)).toEqual([]);
-  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "who"]]) {
+  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "note-summary"]]) {
     await page.goto(path);
     await expect(page.getByTestId(ready).first()).toBeVisible();
     expect(await faults(false)).toEqual([]);
@@ -1262,75 +1254,4 @@ test("tapping the tab you are on goes back to the top, and small words are easy 
   // The wording and the conversation it came from sit one above the other: each has its own full share of the row.
   const heights = await page.locator(".item-text, .source").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(32);
-});
-
-test("a conversation asks who is speaking, one question at a time, and names nobody without a yes", async ({ page }) => {
-  const db = await mockBackend(page);
-  await silentAudio(page);
-  const dock = () => db.recordings.find((r) => r.id === REC.dock)!;
-  Object.assign(dock(), {
-    heard_names: { B: { name: "Sam", at_ms: 417000, quote: "Great. Then I can start the 16th." } },
-    said_names: { A: { name: "Dan", at_ms: 417000, quote: "Thanks, Dan." }, B: { name: "Sam", at_ms: 412000, quote: "Sam, I'll send you the survey." } },
-  });
-  await signInAt(page, `/notes/${REC.dock}`);
-  const who = page.getByTestId("who");
-  await expect(who).toContainText("Is Speaker B Sam?");
-  await expect(who).toContainText("Then I can start the 16th.");
-  await shot(page, "22-is-this");
-
-  // The words can be heard, in the conversation's own player.
-  await who.getByTestId("who-play").click();
-  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
-  await who.getByRole("button", { name: "Pause" }).click();
-  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Play");
-  await page.getByTestId("tab-zeus").click();
-  await expect(who).toHaveCount(0);
-  await page.getByTestId("tab-transcript").click();
-
-  // A yes that could not be saved is said, and the question stays.
-  db.saveDown = true;
-  await who.getByRole("button", { name: "Yes" }).click();
-  await expect(page.getByTestId("toast")).toContainText("Could not save");
-  await expect(who).toContainText("Is Speaker B Sam?");
-  await expect(page.getByTestId("line").nth(1)).toContainText("Speaker B");
-  db.saveDown = false;
-  await who.getByRole("button", { name: "Yes" }).click();
-  await expect(page.getByTestId("line").nth(1)).toContainText("Sam");
-  expect(dock().speaker_names).toEqual({ B: "Sam" });
-  await expect.poll(() => db.voices).toBe(1); // other conversations are compared with Sam
-
-  // The same voice is not asked about twice; the next question is about the other speaker. A no is kept.
-  await expect(who).toContainText("Is Speaker A Dan?");
-  await expect(who).toContainText("Thanks, Dan.");
-  await who.getByRole("button", { name: "No" }).click();
-  await expect(who).toHaveCount(0);
-  expect(dock()).toMatchObject({ speaker_names: { B: "Sam" }, declined_names: { A: ["dan"] } });
-  await page.reload();
-  await expect(page.getByTestId("note-summary")).toBeVisible();
-  await expect(who).toHaveCount(0);
-
-  // Naming someone by hand settles the question about them.
-  Object.assign(dock(), { speaker_names: null });
-  await page.reload();
-  await expect(who).toContainText("Is Speaker B Sam?");
-  await page.getByTestId("tab-transcript").click();
-  await page.getByTestId("name-speakers").click();
-  await page.getByLabel("Name for Speaker B").fill("Pat");
-  await page.getByTestId("speaker-save").click();
-  await expect(page.getByTestId("line").nth(1)).toContainText("Pat");
-  await expect(who).toHaveCount(0);
-});
-
-test("a question that comes a little after the conversation is ready shows by itself, without audio too", async ({ page }) => {
-  const db = await mockBackend(page);
-  await signInAt(page, `/notes/${REC.busy}`);
-  await expect(page.getByTestId("note-status")).toBeVisible();
-  db.utterances.push({ recording_id: REC.busy, idx: 0, speaker: "A", start_ms: 0, end_ms: 4000, text: "Morning, it's me again." });
-  const busy = () => db.recordings.find((r) => r.id === REC.busy)!;
-  Object.assign(busy(), { status: "ready", title: "Morning call", summary: "A short call.", ready_at: new Date().toISOString(), storage_path: null });
-  await expect(page.getByTestId("note-summary")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("who")).toHaveCount(0);
-  Object.assign(busy(), { heard_names: { A: { name: "Sam", at_ms: 0, quote: "Morning, it's me again." } } });
-  await expect(page.getByTestId("who")).toContainText("Is Speaker A Sam?", { timeout: 15_000 });
-  await expect(page.getByTestId("who-play")).toHaveCount(0);
 });

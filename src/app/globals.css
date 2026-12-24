@@ -291,13 +291,6 @@ button.new-item > span:last-child { color: var(--accent); font-weight: 600; }
 /* Merged conversations: where one recording ends and the next begins. */
 .seam { margin: 0 -14px; padding: 12px 14px; background: var(--panel); font-size: 0.8rem; color: var(--muted); }
 
-/* "Is Speaker B Sam?" */
-.question { display: flex; flex-direction: column; gap: 10px; padding: 8px 0; }
-.question .row { min-height: 44px; }
-.question b { flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
-.question .btn { flex: 1; }
-.question .icon-btn { background: var(--surface); color: var(--accent); }
-
 /* ---- Zeus */
 .chat { display: contents; }
 .turn { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.41; }

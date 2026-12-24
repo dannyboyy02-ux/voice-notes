@@ -6,8 +6,6 @@ export type Recording = {
   merged_from?: unknown; merged_into?: string | null;
   /** Speaker names, e.g. {"B": "Sam"} (newer supabase/setup.sql). */
   speaker_names?: unknown;
-  /** Who to ask about: by voice, by what is said, and who the owner said it is not (src/lib/who.ts). */
-  heard_names?: unknown; said_names?: unknown; declined_names?: unknown;
   id: string; started_at: string; time_zone: string; duration_ms: number | null; storage_path: string | null;
   bytes: number | null; part: number; status: Status; failed_step: WorkStep | null; attempts: number; last_error: string | null;
   speakers: number | null; model_used: string | null; input_tokens: number | null; output_tokens: number | null;

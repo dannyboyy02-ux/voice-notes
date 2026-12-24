@@ -7,7 +7,7 @@ type Result = { data: unknown; error: { message: string } | null; count?: number
 
 export type FakeDb = ReturnType<typeof fakeDb>;
 
-export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () => unknown> = {}, files: Record<string, Buffer> = {}) {
+export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () => unknown> = {}) {
   const removed: string[] = [];
   const signed: string[] = [];
   const calls: string[] = [];
@@ -74,7 +74,6 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, () =>
           remove: async (paths: string[]) => { removed.push(...paths); return { data: paths, error: null }; },
           upload: async (path: string) => { calls.push(`upload ${path}`); return { data: { path }, error: null }; },
           createSignedUrl: async (path: string) => { signed.push(path); return { data: { signedUrl: `https://signed.test/${path}` }, error: null }; },
-          download: async (path: string) => { calls.push(`download ${path}`); return files[path] ? { data: new Blob([new Uint8Array(files[path])]), error: null } : { data: null, error: { message: "not found" } }; },
           list: async () => ({ data: [], error: null }),
         }),
       },
