@@ -8,10 +8,76 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  # Temporary, in place of the full test while finding out why iOS 27 does not answer about notifications. The full test comes back before merging.
-  look:
-    runs-on: xcode-27
-    timeout-minutes: 55
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-26, xcode-27] }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: bash .github/look.sh
+      - name: Build the self-test
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build-for-testing -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
+      - name: Build for a phone, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/phone CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=phone build::$l"; done
+      - name: Start a simulated iPhone
+        timeout-minutes: 15
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$DEVICE" -b
+      - name: Lock it while it records, and use the buttons there
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/pictures
+          xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
+          xcrun simctl privacy "$DEVICE" grant microphone com.dannyboyy02-ux.voicenotes
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim -only-testing:LockScreenTest/LockScreenTest/testRecordingFromTheLockScreen 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+      - name: Switch notifications on, and open a reminder
+        if: success() || failure()
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          # Restarted first: on a busy Mac the simulated iPhone's own notification service can be stuck by now, for every app.
+          xcrun simctl shutdown "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim -only-testing:LockScreenTest/LockScreenTest/testReminder 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+      - name: Did it record the whole time?
+        if: always()
+        timeout-minutes: 3
+        run: bash ios/selftest.sh
+      - name: What it looked like
+        if: always()
+        run: |
+          # In the log itself, small, so they can be looked at without downloading anything.
+          cd /tmp/pictures
+          for p in *.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 55 "$p" --out /tmp/small.jpg > /dev/null
+            echo "PICTURE ${p%.png}"; base64 -i /tmp/small.jpg | fold -w 4000; echo "END PICTURE"
+          done
+          cat steps.log
+          echo "::notice title=buttons::$(grep shown steps.log | paste -sd '|' -)"
+          sysctl -n hw.ncpu; uptime
+          # What iPhone did between the tap and the app hearing of it.
+          at=$(grep -m1 "press Pause" steps.log | cut -c1-8)
+          if [ -n "$at" ]; then
+            day=$(date -u +%F)
+            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+16S -f %T "$at" +%T)" \
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"}' > /tmp/system.log || true
+            wc -l /tmp/system.log
+            grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
+          fi
+          for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.mac }}
+          path: /tmp/pictures
+          if-no-files-found: ignore
+          retention-days: 7
