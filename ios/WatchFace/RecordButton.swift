@@ -22,7 +22,6 @@ private struct Face: View {
     var body: some View {
         switch family {
         case .accessoryInline: Label("Record", systemImage: "mic.fill")
-        case .accessoryCorner: microphone.font(.title2).widgetLabel("Record")
         case .accessoryRectangular:
             HStack(spacing: 10) {
                 microphone.font(.title2).accessibilityHidden(true)

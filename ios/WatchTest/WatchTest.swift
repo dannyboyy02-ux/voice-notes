@@ -128,11 +128,13 @@ final class WatchTest: XCTestCase {
         app.terminate()
         press("slot2") // the app was closed
         sees("Pause")
+        sleep(3) // stopped within two seconds it is a stray tap, and not kept
         picture("13 pressed, app closed")
         tap("Stop")
         sees("1 waiting")
         press("top-left") // the app is open, out of sight
         sees("Pause")
+        sleep(3)
         picture("14 pressed, app in the background")
         tap("Stop")
         sees("2 waiting")
