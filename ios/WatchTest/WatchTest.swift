@@ -188,7 +188,8 @@ final class WatchTest: XCTestCase {
         if #available(watchOS 27, *) {
             choose(face.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'GET-Infograph-'")).firstMatch)
         } else {
-            choose(face.cells.matching(NSPredicate(format: "label BEGINSWITH 'Infograph,'")).firstMatch.buttons["Add"].firstMatch)
+            // Two taps: Get turns into Add, and only then is the list left.
+            choose(face.cells.matching(NSPredicate(format: "label == 'Infograph' OR label BEGINSWITH 'Infograph,'")).firstMatch.buttons["Add"].firstMatch)
         }
         sleep(3)
         note("11 face added")
