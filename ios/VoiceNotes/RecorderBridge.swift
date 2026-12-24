@@ -33,6 +33,17 @@ final class RecorderBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "taken":
                 if let id = body["id"] as? String { RecordingStore.remove(id) }
                 return (true, nil)
+            case "watchStatus": return (try json(await WatchLink.shared.status()), nil)
+            case "watchConnect":
+                guard let code = body["code"] as? String else { return (nil, "Not available.") }
+                try await WatchLink.shared.connect(code: code)
+                return (try json(await WatchLink.shared.status()), nil)
+            case "watchRetry":
+                await WatchLink.shared.hurry()
+                return (try json(await WatchLink.shared.status()), nil)
+            case "watchForget":
+                try await WatchLink.shared.forget()
+                return (true, nil)
             default: return (nil, "Not available.")
             }
             return (try json(recorder.status), nil)

@@ -93,6 +93,7 @@ export default function AboutPage() {
               <li>After the app has been fully closed, iPhone asks for the microphone again. Leaving the app open in the background avoids the question.</li>
             </>
           )}
+          {inIPhoneApp() && <li><b>On an Apple Watch</b>, open Voice Notes and tap Record. You can lower your wrist. The recording goes through this iPhone to the web by itself, and leaves the watch once it has arrived. There is nothing to sign in to on the watch: being signed in here is enough.</li>}
           <li>A recording stopped within 2 seconds is treated as a stray tap and is not kept.</li>
         </ul>
       </section>

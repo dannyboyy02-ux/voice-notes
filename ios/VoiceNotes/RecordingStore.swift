@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 
 /// A recording as it is kept on the phone until the web app has taken it over.
 struct Recording: Codable {
@@ -28,8 +28,6 @@ struct Recording: Codable {
 /// One folder for each recording: its pieces, then the finished audio, and a note of where things stand.
 enum RecordingStore {
     private static let root = URL.applicationSupportDirectory.appending(path: "Recordings")
-    /// The server takes files of up to 50 MB.
-    private static let largestPart = 40 * 1024 * 1024
 
     static func folder(_ id: String) -> URL { root.appending(path: id) }
     static func piece(_ r: Recording, _ n: Int) -> URL { folder(r.id).appending(path: "\(n).aac") }
@@ -70,23 +68,12 @@ enum RecordingStore {
             if let data = try? Data(contentsOf: piece(r, n), options: .mappedIfSafe) { try out.write(contentsOf: data) }
         }
         try out.close()
-        let bytes = try size(whole)
+        let bytes = try AudioFile.size(whole)
         r.parts = []
         if bytes > 0 {
-            let asset = AVURLAsset(url: whole, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             do {
-                let length = try await asset.load(.duration)
-                let count = bytes / largestPart + 1
-                for n in 0..<count {
-                    let from = CMTimeMultiplyByRatio(length, multiplier: Int32(n), divisor: Int32(count))
-                    let to = CMTimeMultiplyByRatio(length, multiplier: Int32(n + 1), divisor: Int32(count))
-                    let name = "part\(n + 1).m4a"
-                    let file = folder(r.id).appending(path: name)
-                    try? FileManager.default.removeItem(at: file)
-                    guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { throw CocoaError(.featureUnsupported) }
-                    export.timeRange = CMTimeRange(start: from, end: to)
-                    try await export.export(to: file, as: .m4a)
-                    r.parts.append(.init(id: n == 0 ? r.id : UUID().uuidString.lowercased(), file: name, mimeType: "audio/mp4", bytes: try size(file), durationMs: Int((to - from).seconds * 1000)))
+                r.parts = try await AudioFile.m4a(from: whole, in: folder(r.id)).enumerated().map { n, f in
+                    .init(id: n == 0 ? r.id : UUID().uuidString.lowercased(), file: f.file, mimeType: f.mimeType, bytes: f.bytes, durationMs: f.durationMs)
                 }
             } catch {
                 // Still the same recording, only without a table of contents. The server reads it as it is.
@@ -99,6 +86,4 @@ enum RecordingStore {
         if r.parts.first?.file != "whole.aac" { try? FileManager.default.removeItem(at: whole) }
         return r
     }
-
-    private static func size(_ file: URL) throws -> Int { try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0 }
 }
