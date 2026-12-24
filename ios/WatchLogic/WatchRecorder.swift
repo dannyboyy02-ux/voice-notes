@@ -84,6 +84,15 @@ final class WatchRecorder {
         _ = listen()
     }
 
+    /// The button on the watch face: whatever was going on, afterwards it records. A meeting paused today goes on. One
+    /// forgotten before that is a different meeting, so it is ended and sent.
+    func record() async {
+        guard case .paused = phase, let live else { return await start() }
+        if now().timeIntervalSince(live.startedAt) < 12 * 3600 { return resume() }
+        await stop(byOwner: false)
+        await start()
+    }
+
     func pause() { hold(byWatch: false) }
 
     /// A call, Siri or a fault took the microphone. The watch does not let an app out of sight open it again, so

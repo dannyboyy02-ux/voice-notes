@@ -28,6 +28,8 @@ final class WatchMicrophone: NSObject, Microphone {
 
     func start(_ file: URL) throws {
         try session.setCategory(.record)
+        // Without this the taps on the wrist may be held back while recording.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try session.setActive(true)
         let new = try AVAudioRecorder(url: file, settings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000,
