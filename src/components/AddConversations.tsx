@@ -31,7 +31,6 @@ export default function AddConversations({ folder, onClose, onAdded }: { folder:
       if (trash) q = q.is("deleted_at", null);
       const [r, f] = await Promise.all([q.order("started_at", { ascending: false }).limit(300), db.from("folders").select("id, name")]);
       if (!live) return;
-      if (r.error) return setProblem("Could not load your conversations. Close this and try again.");
       setRows(((r.data as Row[]) ?? []).filter((x) => x.folder_id !== folder.id));
       setNames(Object.fromEntries(((f.data as { id: string; name: string }[]) ?? []).map((x) => [x.id, x.name])));
     })();

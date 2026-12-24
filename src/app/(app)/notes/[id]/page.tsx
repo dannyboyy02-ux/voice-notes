@@ -11,11 +11,10 @@ import { useRecorder } from "@/components/RecorderProvider";
 import ConversationMenu, { dateLabel } from "@/components/ConversationMenu";
 import { BackIcon, MoreIcon } from "@/components/icons";
 import ItemEditor from "@/components/ItemEditor";
-import LoadProblem from "@/components/LoadProblem";
-import { InnerTop } from "@/components/ScreenTop";
 import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
+import WhoIsThis from "@/components/WhoIsThis";
 import { api } from "@/lib/client/supabase";
 import { dateTime, duration, runningClock, when } from "@/lib/format";
 import { readPieces, seamText } from "@/lib/merge";
@@ -24,11 +23,15 @@ import { explainFailure } from "@/lib/pipeline/explain";
 import { statusLabel } from "@/lib/pipeline/steps";
 import { currentLine, sourcesFor } from "@/lib/playback";
 import { applyNames, readNames, speakerName, type SpeakerNames } from "@/lib/speakers";
+import { decline, questionOf } from "@/lib/who";
 import { undoValues } from "@/lib/swipes";
 import { ITEM_COLUMNS, type Item, type Recording, type Utterance } from "@/lib/types";
 
 // The chat is loaded only when its tab is opened, so a conversation opens without it.
 const ZeusChat = dynamic(() => import("@/components/ZeusChat"), { loading: () => <p className="muted">Loading…</p> });
+
+/** How long after a conversation is ready a question about its voices may still come. */
+const SETTLE_MS = 60_000;
 
 type Tab = "summary" | "transcript" | "zeus";
 const TABS: { id: Tab; label: string }[] = [
@@ -66,8 +69,6 @@ function Note() {
   // Arriving at a moment in the conversation (from a search hit, say) opens on the transcript.
   const [tab, setTab] = useState<Tab>(jumpTo ? "transcript" : "summary");
   const [menu, setMenu] = useState(false);
-  const [unread, setUnread] = useState(false);
-  const [acting, setActing] = useState(false);
   const jumped = useRef(false);
 
   const load = useCallback(async () => {
@@ -76,9 +77,6 @@ function Note() {
       db.from("items").select(ITEM_COLUMNS).eq("recording_id", id).neq("state", "dismissed").order("created_at"),
       db.from("utterances").select(`idx, speaker, start_ms, end_ms, text${merging ? ", segment" : ""}`).eq("recording_id", id).order("idx"),
     ]);
-    const failed = Boolean(r.error || i.error || u.error);
-    setUnread(failed);
-    if (failed) return;
     setRec((r.data as Recording) ?? null);
     setItems((i.data as Item[]) ?? []);
     setNow(Date.now());
@@ -98,7 +96,11 @@ function Note() {
   }, [db, folderId]);
 
   const processing = !!rec && rec.status !== "ready" && rec.status !== "failed";
-  useLive(load, processing ? 3000 : null);
+  const labels = [...new Set(lines.map((l) => l.speaker))];
+  const question = rec && !processing ? questionOf(labels, rec) : null;
+  // Voices are compared alongside the summary and may be done a little after it.
+  const settling = rec?.status === "ready" && !question && !!rec.ready_at && now - new Date(rec.ready_at).getTime() < SETTLE_MS && labels.some((l) => !readNames(rec.speaker_names)[l]);
+  useLive(load, processing ? 3000 : settling ? 5000 : null);
 
   const { engaged, recording } = useRecorder();
   // The audio: one player for the whole conversation (a merged one plays each original's stretch in turn).
@@ -138,15 +140,13 @@ function Note() {
     document.getElementById(`u-${nearest}`)?.scrollIntoView({ block: "center" });
   }, [jumpTo, lines, nearest, tab]);
 
-  const failedToLoad = unread && <LoadProblem what="this conversation" onRetry={load} />;
-  if (!rec) return <><InnerTop back={back} />{failedToLoad || (rec === null && <p className="muted">This conversation was not found</p>)}</>;
+  if (rec === undefined) return <p className="muted">Loading…</p>;
+  if (rec === null) return <p className="muted">This recording was not found.</p>;
 
   const act = async (action: "retry" | "redo") => {
-    setActing(true);
-    const res = await api<{ error?: string }>(`/api/recordings/${id}/action`, { action }).catch(() => null);
-    if (res?.status !== 200) notify(`Could not do that: ${res?.data.error ?? "no connection"}`);
+    const res = await api<{ error?: string }>(`/api/recordings/${id}/action`, { action });
+    if (res.status !== 200) notify(`Could not do that: ${res.data.error ?? res.status}`);
     await load();
-    setActing(false);
   };
   const names: SpeakerNames = readNames(rec.speaker_names);
   const openNaming = (labels: string[]) => {
@@ -159,9 +159,21 @@ function Note() {
     const { error } = await db.from("recordings").update({ speaker_names: next }).eq("id", id);
     if (error) return error.message.includes("speaker_names") ? "Naming speakers needs the newest database script. Run supabase/setup.sql once." : `Could not save: ${error.message}`;
     setRec((r) => (r ? { ...r, speaker_names: next } : r));
-    // Naming a speaker also teaches the app their voice, when voice recognition is set up (best effort).
-    void api(`/api/voices`, { recordingId: id, names: next }).catch(() => {});
+    // Other conversations may have the same voice.
+    void api("/api/voices", {}).catch(() => {});
     return null;
+  };
+  const answer = async (yes: boolean) => {
+    if (!question) return;
+    if (yes) {
+      const failed = await saveNames({ ...names, [question.speaker]: question.name });
+      if (failed) notify("Could not save. Check the connection and try again.");
+      return;
+    }
+    const declined_names = decline(rec.declined_names, question.speaker, question.name);
+    const { error } = await db.from("recordings").update({ declined_names }).eq("id", id);
+    if (error) return notify("Could not save. Check the connection and try again.");
+    setRec((r) => (r ? { ...r, declined_names } : r));
   };
   const saveTitle = async () => {
     const clean = (titleDraft ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -202,7 +214,6 @@ function Note() {
         </div>
       </section>
     );
-  const labels = [...new Set(lines.map((l) => l.speaker))];
 
   return (
     <>
@@ -226,7 +237,6 @@ function Note() {
         {dateTime(rec.started_at)}
         {rec.duration_ms ? ` · ${duration(rec.duration_ms / 1000)}` : ""}{rec.part > 1 ? ` · part ${rec.part}` : ""}{folderId && folder ? ` · ${folder}` : ""}
       </div>
-      {failedToLoad}
       {rec.status !== "ready" && (
         <div className="banner" data-testid="note-status" role="status">
           <span>
@@ -237,11 +247,13 @@ function Note() {
               <details className="small" data-testid="error-details"><summary>Details</summary><span className="mono">{rec.last_error}</span></details>
             )}
           </span>
-          {rec.status === "failed" && <button className="btn small secondary" disabled={acting} onClick={() => act("retry")}>{acting ? "Retrying…" : "Retry"}</button>}
+          {rec.status === "failed" && <button className="btn small secondary" onClick={() => act("retry")}>Retry</button>}
         </div>
       )}
 
       {tab !== "zeus" && sources.length > 0 && !recording && <AboveBar><PlayerBar player={player} totalMs={totalMs} /></AboveBar>}
+
+      {question && tab !== "zeus" && <WhoIsThis key={`${question.speaker} ${question.name}`} question={question} player={sources.length && !engaged ? player : null} onAnswer={answer} />}
 
       {tab === "summary" && (
         <>
@@ -249,10 +261,10 @@ function Note() {
           {group("To-Dos", items.filter((i) => i.state === "active" || i.state === "done"))}
           {group("Needs a date", items.filter((i) => i.state === "suggested" && i.type === "reminder"), true)}
           {group("Suggested", items.filter((i) => i.state === "suggested" && i.type !== "reminder"), true)}
-          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">{rec.audio_deleted_at ? "Audio no longer kept" : "The audio could not be loaded"}</p>}
+          {(rec.audio_deleted_at || (player.missing && sources.length > 0)) && <p className="small muted" style={{ padding: "0 8px" }} data-testid="audio-missing">Audio no longer kept</p>}
           {/* Offered only where the cheaper model did the reading: the best model would only read it the same again. */}
           {rec.model_used === CHEAP_MODEL && (rec.status === "ready" || rec.status === "failed") && lines.length > 0 && (
-            <button className="btn secondary" disabled={acting} onClick={() => act("redo")} data-testid="redo">{acting ? "Starting…" : "Rewrite Summary"}</button>
+            <button className="btn secondary" onClick={() => act("redo")} data-testid="redo">Rewrite Summary</button>
           )}
         </>
       )}
@@ -298,7 +310,7 @@ function Note() {
         <SpeakerSheet labels={naming} names={names} known={knownNames} onSave={saveNames} onClose={() => setNaming(null)}
           samples={Object.fromEntries(naming.map((l) => [l, lines.filter((x) => x.speaker === l).slice(0, 2).map((x) => (x.text.length > 90 ? `${x.text.slice(0, 87)}…` : x.text))]))} />
       )}
-      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onChange={(values) => change(editing, values)} onSaved={(c) => setItems((list) => list.map((x) => (x.id === c.id ? { ...x, ...c } : x)))} />}
+      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => setItems((list) => list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed"))} />}
       {menu && (
         <ConversationMenu
           row={rec}

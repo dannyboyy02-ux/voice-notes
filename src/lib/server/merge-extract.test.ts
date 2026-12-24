@@ -19,7 +19,7 @@ const pieces = [
 beforeEach(() => {
   vi.stubEnv("OWNER_USER_ID", OWNER);
   runExtraction.mockReset().mockResolvedValue({
-    result: { title: "Dock and fuel", summary: "Two parts of one meeting.", confidence: "high", items: [] },
+    result: { title: "Dock and fuel", summary: "Two parts of one meeting.", confidence: "high", items: [], speakers: [] },
     modelUsed: "claude-haiku-5-5", inputTokens: 10, outputTokens: 5,
   });
 });

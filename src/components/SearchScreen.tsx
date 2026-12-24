@@ -6,7 +6,6 @@ import { clearSearches, keepSearch, loadSearches } from "@/lib/client/searches";
 import { dayName, runningClock } from "@/lib/format";
 import { useApp } from "./AppShell";
 import { ClockIcon } from "./icons";
-import LoadProblem from "./LoadProblem";
 import SectionHead from "./SectionHead";
 
 type Hit = { recording_id: string; title: string | null; started_at: string; kind: string; at_ms: number | null; snippet: string };
@@ -38,8 +37,6 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
   const [hits, setHits] = useState<Hit[] | null>(null);
   // True when an older database could not search the folder itself, so some matches may be missing.
   const [partial, setPartial] = useState(false);
-  const [problem, setProblem] = useState(false);
-  const [again, setAgain] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => loadSearches());
   const folderId = folder?.id;
   const idsKey = folder?.recordingIds.join(",") ?? "";
@@ -49,18 +46,14 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
     const q = query.trim();
     let live = true;
     const t = setTimeout(async () => {
-      if (q.length < 2) { setHits(null); setPartial(false); setProblem(false); return; }
+      if (q.length < 2) { setHits(null); setPartial(false); return; }
       let found: Hit[] = [];
       let cut = false;
       const scoped = folderId ? await db.rpc("search_notes", { q, folder: folderId }) : null;
       if (scoped && !scoped.error) {
         found = (scoped.data as Hit[]) ?? [];
-        if (live) setProblem(false);
       } else {
-        const every = await db.rpc("search_notes", { q });
-        if (live) setProblem(Boolean(every.error));
-        if (every.error) return;
-        const all = (every.data as Hit[]) ?? [];
+        const all = (((await db.rpc("search_notes", { q })).data as Hit[]) ?? []);
         // A database set up before folder search existed: search everything and keep this folder's matches.
         found = folderId ? all.filter((h) => inFolder.has(h.recording_id)) : all;
         cut = Boolean(folderId) && all.length >= MOST;
@@ -68,7 +61,7 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
       if (live) { setHits(found); setPartial(cut); }
     }, 250);
     return () => { live = false; clearTimeout(t); };
-  }, [db, query, folderId, inFolder, again]);
+  }, [db, query, folderId, inFolder]);
 
   // The page behind stays still while search is open.
   useEffect(() => {
@@ -101,7 +94,6 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
           <button type="button" className="text-btn" onClick={close}>Cancel</button>
         </form>
 
-        {problem && <LoadProblem what="the results" onRetry={() => setAgain((n) => n + 1)} />}
         {hits ? (
           <section className="section">
             <h2>{hits.length === 0 ? "No results" : `${hits.length} result${hits.length === 1 ? "" : "s"}`}</h2>
@@ -118,7 +110,7 @@ export default function SearchScreen({ onClose, folder }: { onClose: () => void;
             )}
             {partial && <p className="small muted" data-testid="search-partial">Some matches in this folder may be missing. The database needs its update.</p>}
           </section>
-        ) : !problem && recent.length > 0 && (
+        ) : recent.length > 0 && (
           <section className="section">
             <SectionHead title="Recent"><button className="text-btn" onClick={() => setRecent(clearSearches())}>Clear</button></SectionHead>
             <div className="group">

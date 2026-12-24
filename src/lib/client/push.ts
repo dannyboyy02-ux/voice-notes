@@ -1,10 +1,9 @@
 "use client";
-import { askReminders, hasNativeReminders } from "./reminders";
 import { inIPhoneApp, isHomeScreenApp } from "./standalone";
 import { getConfig, getSupabase } from "./supabase";
 
 /** "checking" is the state before the first look has finished: nothing is known yet, so nothing is claimed. */
-export type PushState = "checking" | "on" | "off" | "denied" | "unsupported" | "needs-install" | "not-configured" | "old-app";
+export type PushState = "checking" | "on" | "off" | "denied" | "unsupported" | "needs-install" | "not-configured" | "iphone-app";
 
 /** Set when the owner switched notifications off here. iPhone still says they are allowed, so it has to be remembered. */
 const OFF_KEY = "voice-notes-push-off";
@@ -35,9 +34,8 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
  */
 export async function checkPush(): Promise<PushState | null> {
   const reg = await registerServiceWorker();
-  // Inside the iPhone app, the app itself shows them.
-  if (hasNativeReminders()) return askReminders("state").catch(() => null);
-  if (inIPhoneApp()) return "old-app"; // installed before it could
+  // Web notifications do not reach a page inside an app. They keep arriving through the Home Screen icon.
+  if (inIPhoneApp()) return "iphone-app";
   if (!reg || !("PushManager" in window) || !("Notification" in window)) {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     return ios && !isHomeScreenApp() ? "needs-install" : "unsupported";
@@ -74,8 +72,6 @@ export async function checkPush(): Promise<PushState | null> {
 
 /** Must be called from a tap: iOS only shows the permission prompt in response to one. */
 export async function enablePush(): Promise<PushState | null> {
-  // iPhone asks once. After a refusal the app opens iPhone's own switch for it, and looks again on coming back.
-  if (hasNativeReminders()) return askReminders("on", { open: true }).catch(() => null);
   if (!("Notification" in window)) return checkPush();
   await Notification.requestPermission();
   try { localStorage.removeItem(OFF_KEY); } catch { /* private browsing: nothing was remembered either */ }
@@ -84,7 +80,6 @@ export async function enablePush(): Promise<PushState | null> {
 
 /** Stops notifications on this phone: the server forgets its address first, then the phone does. */
 export async function disablePush(): Promise<PushState | null> {
-  if (hasNativeReminders()) return askReminders("off").catch(() => null);
   try {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (sub) {
@@ -96,19 +91,5 @@ export async function disablePush(): Promise<PushState | null> {
     return "off";
   } catch {
     return null;
-  }
-}
-
-/** Why the switch did not go on, said when it is tapped. Nothing to say means it did, or iPhone is showing its own switch. */
-export function whyNotOn(state: PushState | null): string | null {
-  switch (state) {
-    case "denied": return hasNativeReminders() ? null : "Blocked by iPhone. Allow Voice Notes in the iPhone's Settings, under Notifications.";
-    case "needs-install": return "Safari cannot show notifications. Use the Voice Notes app.";
-    case "old-app": return "This needs the newest Voice Notes app. Install it again from Xcode.";
-    case "not-configured": return "Notifications are not set up on the server.";
-    case "unsupported": return "This browser cannot show notifications.";
-    case "off": return "Notifications were not allowed.";
-    case null: return "Could not change notifications. Check the connection.";
-    default: return null;
   }
 }

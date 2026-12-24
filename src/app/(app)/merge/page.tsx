@@ -7,7 +7,6 @@ import { dateLabel } from "@/components/ConversationMenu";
 import { api } from "@/lib/client/supabase";
 import { duration } from "@/lib/format";
 import { UpIcon } from "@/components/icons";
-import LoadProblem from "@/components/LoadProblem";
 import { InnerTop } from "@/components/ScreenTop";
 import { MAX_MERGE, type AudioPiece, type PlanSegment } from "@/lib/merge";
 
@@ -49,27 +48,22 @@ function Merge() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
-  const [unread, setUnread] = useState(false);
-
-  const read = useCallback(async () => {
-    let q = db.from("recordings").select("id, title, started_at, duration_ms").eq("is_test", false).eq("status", "ready");
-    if (trash) q = q.is("deleted_at", null);
-    const { data, error } = await q.order("started_at", { ascending: false }).limit(200);
-    setUnread(Boolean(error));
-    if (!error) setCandidates((data as Candidate[]) ?? []);
-  }, [db, trash]);
   useEffect(() => {
     let live = true;
-    (async () => { if (live) await read(); })();
+    (async () => {
+      let q = db.from("recordings").select("id, title, started_at, duration_ms").eq("is_test", false).eq("status", "ready");
+      if (trash) q = q.is("deleted_at", null);
+      const { data } = await q.order("started_at", { ascending: false }).limit(200);
+      if (live) setCandidates((data as Candidate[]) ?? []);
+    })();
     return () => { live = false; };
-  }, [read]);
+  }, [db, trash]);
 
   const load = useCallback(async (next: { order?: string[]; speakers: Record<string, string> }) => {
     setBusy(true);
     setProblem("");
-    const res = await api<Preview & { error?: string; message?: string }>("/api/recordings/merge", { ids: picked, order: next.order, speakers: next.speakers }).catch(() => null);
+    const res = await api<Preview & { error?: string; message?: string }>("/api/recordings/merge", { ids: picked, order: next.order, speakers: next.speakers });
     setBusy(false);
-    if (!res) return setProblem("No connection. Try again.");
     if (res.status !== 200) {
       setProblem(res.data.message ?? (res.data.error === "not_ready" ? "One of these is still being processed or is in Trash." : `Could not preview the merge (${res.data.error ?? res.status}).`));
       return;
@@ -79,7 +73,7 @@ function Merge() {
     setStep("preview");
   }, [picked]);
 
-  if (!candidates) return <><InnerTop back={() => router.back()} title="Merge" />{unread && <LoadProblem what="your conversations" onRetry={read} />}</>;
+  if (!candidates) return null;
   const baseRow = candidates.find((c) => c.id === base);
   const anchor = Date.parse(baseRow?.started_at ?? candidates[0]?.started_at ?? "1970-01-01T00:00:00Z");
   // The likeliest partners first: the conversations recorded closest in time.
@@ -136,9 +130,8 @@ function Merge() {
   const commit = async () => {
     setBusy(true);
     setProblem("");
-    const res = await api<{ id?: string; error?: string; message?: string }>("/api/recordings/merge", { ids: picked, order, speakers, commit: true }).catch(() => null);
+    const res = await api<{ id?: string; error?: string; message?: string }>("/api/recordings/merge", { ids: picked, order, speakers, commit: true });
     setBusy(false);
-    if (!res) return setProblem("No connection. Check Notes before trying again: the merge may have gone through.");
     if (res.status === 200 && res.data.id) return router.push(`/notes/${res.data.id}`);
     setProblem(res.data.error === "database_update_needed"
       ? "The database needs its update before conversations can be merged."

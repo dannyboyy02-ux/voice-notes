@@ -1,5 +1,5 @@
 /**
- * Speaker names. The speech service labels voices A, B, C…; once the owner (or voice recognition) names one,
+ * Speaker names. The speech service labels voices A, B, C…; once the owner names one,
  * the name is used everywhere that speaker appears: transcript, summary, to-dos, export, Zeus.
  */
 export type SpeakerNames = Record<string, string>;

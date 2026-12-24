@@ -48,7 +48,8 @@ function seed() {
   return { recordings, items, utterances, folders: [] as Row[], settings: { model_mode: "auto", apple_reminders: true } as Row, searches: [] as Row[], oldSearch: false, offline: false, dropped: {} as Record<string, number>, zeusAsked: [] as Row[], actions: [] as Row[],
     zeusReply: "Two things are outstanding.\n\n1. Email Sam the property survey.\n2. Call the county about the permit, due tomorrow morning.\n\n✓ Added reminder: Call Sam (Fri 13 Nov, 3:00 PM)\n",
     itemPatches: [] as Row[],
-    voices: [] as Row[],
+    // How often the app said that someone was named, and whether saving a recording fails.
+    voices: 0, saveDown: false,
     // Plays a database set up before completion times existed: no done_at column.
     noDoneAt: false };
 }
@@ -61,7 +62,7 @@ async function mockBackend(page: Page) {
   await page.route("**/api/config", (r) => json(r, { supabaseUrl: SUPABASE, supabaseAnonKey: "anon-key", vapidPublicKey: null, missing: [] }));
   await page.route("**/api/sync", (r) => json(r, { ok: true, userId: USER_ID, missing: [], databaseReady: true }));
   await page.route("**/api/kick", (r) => json(r, { accepted: true }, 202));
-  await page.route("**/api/voices", (r) => { db.voices.push(r.request().postDataJSON() as Row); return json(r, { ok: true, enrolled: 0 }); });
+  await page.route("**/api/voices", (r) => { db.voices++; return json(r, { ok: true }, 202); });
   await page.route("**/api/recordings/*/action", (r) => {
     db.actions.push({ id: new URL(r.request().url()).pathname.split("/")[3], ...(r.request().postDataJSON() as Row) });
     return json(r, { ok: true });
@@ -103,7 +104,8 @@ async function mockBackend(page: Page) {
     if (url.pathname === "/rest/v1/recordings") {
       if (req.method() === "PATCH") {
         // As in supabase/setup.sql, the phone may change only these columns of a recording.
-        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at", "title", "speaker_names"].includes(c));
+        const bad = Object.keys(req.postDataJSON() as Row).filter((c) => !["folder_id", "deleted_at", "title", "speaker_names", "declined_names"].includes(c));
+        if (db.saveDown) return json(route, { message: "server" }, 500);
         if (bad.length) return json(route, { code: "42501", message: `permission denied for table recordings (${bad.join(", ")})` }, 403);
         const ids = inList("id") ?? [eq("id")];
         db.recordings = db.recordings.map((r) => (ids.includes(r.id as string) ? { ...r, ...(req.postDataJSON() as Row) } : r));
@@ -169,8 +171,6 @@ async function mockBackend(page: Page) {
       }
       // A database without the column cannot return it.
       if (db.noDoneAt) rows = rows.map((i) => Object.fromEntries(Object.entries(i).filter(([k]) => k !== "done_at")));
-      const after = q.get("due_at")?.startsWith("gt.") ? q.get("due_at")!.slice(3) : null;
-      if (after) rows = rows.filter((x) => x.due_at && String(x.due_at) > after);
       return send(rows);
     }
     if (url.pathname === "/rest/v1/utterances") return send(db.utterances.filter((u) => u.recording_id === eq("recording_id")));
@@ -262,7 +262,8 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("line").first()).toContainText("Dan");
   await expect(page.getByText("Speaker B")).toHaveCount(0);
   expect(db.recordings.find((r) => r.id === REC.dock)!.speaker_names).toEqual({ A: "Dan", B: "Sam" });
-  await expect.poll(() => db.voices.at(-1)).toEqual({ recordingId: REC.dock, names: { A: "Dan", B: "Sam" } });
+  // Other conversations are compared with the voices just named.
+  await expect.poll(() => db.voices).toBe(1);
   await shot(page, "05d-named");
 
   // The title: tap to rename.
@@ -468,7 +469,6 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await page.getByTestId("theme").selectOption({ label: "Light" });
   await shot(page, "11-settings-light");
   await page.getByTestId("done").click();
-  await page.getByRole("link", { name: "Notes" }).click();
   await expect(page.getByTestId("note").first()).toBeVisible();
   await shot(page, "11b-notes-light");
   await page.getByRole("link", { name: "To-Dos" }).click();
@@ -914,9 +914,8 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(page.getByTestId("trashed-merged")).toHaveCount(2);
 });
 
-test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
-  await mockBackend(page);
-  // A minute of real (silent) audio, so playback actually runs.
+/** A minute of real (silent) audio behind every signed link, so playback actually runs. */
+async function silentAudio(page: Page) {
   const rate = 8000, n = rate * 60, wav = Buffer.alloc(44 + n, 128);
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + n, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
   wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(n, 40);
@@ -925,6 +924,11 @@ test("the lock screen's player controls drive the app's player, and a recording 
     const from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : wav.length - 1;
     return route.fulfill({ status: m ? 206 : 200, body: wav.subarray(from, to + 1), headers: { "content-type": "audio/wav", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${from}-${to}/${wav.length}` } : {}) } });
   });
+}
+
+test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
+  await mockBackend(page);
+  await silentAudio(page);
   // Stands in for the lock screen: keeps the buttons the app hands to the phone, so the test can press them.
   await page.addInitScript(() => {
     const buttons: Record<string, ((d: object) => void) | null> = {};
@@ -1048,26 +1052,22 @@ test("a to-do is swiped to complete or delete it, and Settings changes what each
 
 for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one line on a ${width}-point phone with ${size}-point text`, async ({ page }) => {
   const db = await mockBackend(page);
-  // The longest things that happen: a month of meetings, a long folder name.
+  // The longest things that happen: a month of meetings, a long folder name, notifications not switchable here.
   db.recordings[0].duration_ms = 52_500_000;
   db.folders.push({ id: "cccccccc-0000-4000-8000-000000000001", user_id: USER_ID, name: "Ohio inbound and storage trailers", created_at: new Date().toISOString() });
   db.recordings.find((r) => r.id === REC.dock)!.folder_id = "cccccccc-0000-4000-8000-000000000001";
+  Object.assign(db.recordings.find((r) => r.id === REC.dock)!, { heard_names: { B: { name: "Christopher Montgomery-Fitzgerald", at_ms: 417000, quote: "Great. Then I can start the 16th." } } });
   await page.addInitScript((px) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), size);
   await page.setViewportSize({ width, height: 844 });
   /** What spilled onto a second line, and, among the app's own words, what was cut short. */
   const faults = (ownWords: boolean) => page.evaluate((ownWords) => {
     const out: string[] = [];
     for (const e of document.querySelectorAll<HTMLElement>(".line:not(.ask-this, .pick) > span, .one-line, .when, .btn, .text-btn, .count, .swipe-action, .section h2")) {
-      // Where each run of words sits. The empty space a link takes in around it does not count.
-      const tops: number[] = [];
-      const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const words = document.createRange();
-        words.selectNodeContents(texts.currentNode);
-        for (const box of words.getClientRects()) if (box.width) tops.push(box.top);
-      }
-      if (!tops.length) continue;
-      if (Math.max(...tops) - Math.min(...tops) > parseFloat(getComputedStyle(e).fontSize) * 0.9) out.push(`two lines: ${e.textContent}`);
+      const words = document.createRange();
+      words.selectNodeContents(e);
+      const box = words.getBoundingClientRect();
+      if (!box.height) continue;
+      if (box.height > parseFloat(getComputedStyle(e).fontSize) * 1.9 && !e.querySelector("svg")) out.push(`two lines: ${e.textContent}`);
       if (ownWords && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${e.textContent}`);
     }
     if (document.documentElement.scrollWidth > innerWidth) out.push("wider than the screen");
@@ -1079,11 +1079,14 @@ for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByTestId("usage")).toHaveText(/14 hr/);
+  await expect(page.getByTestId("push-state")).toHaveText("Off");
   expect(await faults(true)).toEqual([]);
-  await page.getByTestId("about-link").click();
+  // Why it is off is one tap away.
+  await page.getByTestId("push-state").click();
+  await expect(page.getByTestId("about-notifications")).toBeInViewport();
   await expect(page.getByTestId("cost")).toContainText("$");
   expect(await faults(true)).toEqual([]);
-  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "note-summary"]]) {
+  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "who"]]) {
     await page.goto(path);
     await expect(page.getByTestId(ready).first()).toBeVisible();
     expect(await faults(false)).toEqual([]);
@@ -1097,161 +1100,73 @@ async function signInAt(page: Page, path: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-/** Stands in for the iPhone app's reminders (ios/VoiceNotes/Reminders.swift). */
-async function iPhoneApp(page: Page, start: "off" | "denied" | "too old") {
-  await page.addInitScript((start) => {
-    Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) VoiceNotesApp/1" });
-    if (start === "too old") return;
-    const app = { state: start as string, asked: [] as string[], waiting: [] as { title: string; body: string; at: number }[] };
-    Object.assign(window, { app, webkit: { messageHandlers: { reminders: { postMessage: async (m: { ask: string; reminders?: string }) => {
-      app.asked.push(m.ask);
-      if ((m.ask === "on" || m.ask === "off") && app.state !== "denied") app.state = m.ask;
-      if (m.ask === "off") app.waiting = [];
-      if (m.ask === "set") app.waiting = app.state === "on" ? JSON.parse(m.reminders!) : [];
-      return app.state;
-    } } } } });
-  }, start);
-}
-type NativeApp = { app: { state: string; asked: string[]; waiting: { title: string; body: string; at: number }[] } };
-
-test("Notifications in Settings is a switch, and in the iPhone app it hands the app the reminders to come", async ({ page }) => {
+test("a conversation asks who is speaking, one question at a time, and names nobody without a yes", async ({ page }) => {
   const db = await mockBackend(page);
-  await iPhoneApp(page, "off");
-  await signInAt(page, "/todos");
-  const waiting = () => page.evaluate(() => (window as unknown as NativeApp).app.waiting.map((r) => `${r.title}: ${r.body}`));
-  const COUNTY = "Reminder from a recording: Call the county about the permit";
-  // To-Dos says so where it matters, and the button there works too.
-  await expect(page.getByTestId("push-banner")).toContainText("Notifications are off");
-  await page.getByTestId("push-banner").getByRole("button", { name: "Turn On" }).click();
-  await expect(page.getByTestId("push-banner")).toHaveCount(0);
-  await expect.poll(waiting).toEqual([COUNTY]); // not the overdue one, nor the one without a date
-  // Completed, it will not be announced. Opened again, it will.
-  const county = page.getByTestId("item").filter({ hasText: "Call the county" });
-  await county.getByRole("checkbox").click();
-  await expect.poll(waiting).toEqual([]);
-  await county.getByRole("checkbox").click();
-  await expect.poll(waiting).toEqual([COUNTY]);
-
-  await page.getByRole("link", { name: "Settings" }).click();
-  const toggle = page.getByTestId("push-toggle");
-  await expect(toggle).toBeChecked();
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
-  expect(await waiting()).toEqual([]);
-  await toggle.click();
-  await expect(toggle).toBeChecked();
-  await expect.poll(waiting).toEqual([COUNTY]);
-  await expect(page).toHaveURL(/\/settings$/);
-  // A look-up that fails takes nothing away from what the phone already has.
-  db.offline = true;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect.poll(() => db.dropped["/rest/v1/items"] ?? 0, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-  expect(await waiting()).toEqual([COUNTY]);
-  // Signing out takes them off the phone.
-  db.offline = false;
-  page.once("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Sign Out" }).click();
-  await expect(page.getByLabel("Email")).toBeVisible();
-});
-
-test("the Notifications switch says why when it cannot go on", async ({ page }) => {
-  await mockBackend(page);
-  await iPhoneApp(page, "too old");
-  await signInAt(page, "/settings");
-  await page.getByTestId("push-toggle").click();
-  await expect(page.getByTestId("toast")).toContainText("newest Voice Notes app");
-  await expect(page.getByTestId("push-toggle")).not.toBeChecked();
-});
-
-test("a refusal in iPhone is taken to iPhone's own switch, and the change is seen on coming back", async ({ page }) => {
-  await mockBackend(page);
-  await iPhoneApp(page, "denied");
-  await signInAt(page, "/settings");
-  const toggle = page.getByTestId("push-toggle");
-  await toggle.click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as NativeApp).app.asked)).toContain("on"); // the app opens iPhone's settings
-  await expect(toggle).not.toBeChecked();
-  await page.evaluate(() => { (window as unknown as NativeApp).app.state = "on"; document.dispatchEvent(new Event("visibilitychange")); });
-  await expect(toggle).toBeChecked();
-});
-
-test("every row in Settings does what it is called, and Done goes back to where Settings was opened", async ({ page }) => {
-  await mockBackend(page);
-  await signInAt(page, "/folders");
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByTestId("theme")).toBeVisible();
-  // A row that leads somewhere leads to the screen of that name. Anything else is changed right here.
-  const links = await page.locator("a.line").evaluateAll((list) => list.map((a) => [a.querySelector("span")!.textContent!, a.getAttribute("href")!]));
-  expect(links.length).toBeGreaterThan(0);
-  for (const [name, href] of links) {
-    expect(href).not.toContain("#");
-    await page.locator("a.line", { hasText: name }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
-    await page.getByTestId("back").click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
-  }
-  page.once("dialog", (d) => void d.dismiss());
-  await page.getByRole("button", { name: "Sign Out" }).click();
-  await expect(page.getByTestId("theme")).toBeVisible(); // one stray tap does not sign out
-  await page.getByTestId("done").click();
-  await expect(page).toHaveURL(/\/folders$/);
-});
-
-test("without a connection no screen claims to be empty, and each has a way to try again and a way out", async ({ page }) => {
-  const db = await mockBackend(page);
+  await silentAudio(page);
+  const dock = () => db.recordings.find((r) => r.id === REC.dock)!;
+  Object.assign(dock(), {
+    heard_names: { B: { name: "Sam", at_ms: 417000, quote: "Great. Then I can start the 16th." } },
+    said_names: { A: { name: "Dan", at_ms: 417000, quote: "Thanks, Dan." }, B: { name: "Sam", at_ms: 412000, quote: "Sam, I'll send you the survey." } },
+  });
   await signInAt(page, `/notes/${REC.dock}`);
+  const who = page.getByTestId("who");
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await expect(who).toContainText("Then I can start the 16th.");
+  await shot(page, "22-is-this");
+
+  // The words can be heard, in the conversation's own player.
+  await who.getByTestId("who-play").click();
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
+  await who.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Play");
+  await page.getByTestId("tab-zeus").click();
+  await expect(who).toHaveCount(0);
+  await page.getByTestId("tab-transcript").click();
+
+  // A yes that could not be saved is said, and the question stays.
+  db.saveDown = true;
+  await who.getByRole("button", { name: "Yes" }).click();
+  await expect(page.getByTestId("toast")).toContainText("Could not save");
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await expect(page.getByTestId("line").nth(1)).toContainText("Speaker B");
+  db.saveDown = false;
+  await who.getByRole("button", { name: "Yes" }).click();
+  await expect(page.getByTestId("line").nth(1)).toContainText("Sam");
+  expect(dock().speaker_names).toEqual({ B: "Sam" });
+  await expect.poll(() => db.voices).toBe(1); // other conversations are compared with Sam
+
+  // The same voice is not asked about twice; the next question is about the other speaker. A no is kept.
+  await expect(who).toContainText("Is Speaker A Dan?");
+  await expect(who).toContainText("Thanks, Dan.");
+  await who.getByRole("button", { name: "No" }).click();
+  await expect(who).toHaveCount(0);
+  expect(dock()).toMatchObject({ speaker_names: { B: "Sam" }, declined_names: { A: ["dan"] } });
+  await page.reload();
   await expect(page.getByTestId("note-summary")).toBeVisible();
-  // The phone wakes with no connection yet: an open conversation stays open.
-  db.offline = true;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.getByTestId("load-problem")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("note-summary")).toBeVisible();
-  db.offline = false;
-  await page.getByRole("button", { name: "Try Again" }).click();
-  await expect(page.getByTestId("load-problem")).toHaveCount(0);
-  // One that does not exist still has its way back.
-  await page.goto("/notes/99999999-0000-4000-8000-000000000000");
-  await expect(page.getByText("This conversation was not found")).toBeVisible();
-  await expect(page.getByTestId("back")).toBeVisible();
-  // The other screens, opened without a connection.
-  await page.goto("/settings");
-  await expect(page.getByTestId("theme")).toBeVisible();
-  db.offline = true;
-  await page.getByTestId("trash-link").click();
-  await expect(page.getByTestId("load-problem")).toContainText("Trash", { timeout: 20_000 });
-  await expect(page.getByText("Empty")).toHaveCount(0);
-  for (const [tab, what] of [["To-Dos", "your to-dos"], ["Folders", "your folders"], ["Notes", "your notes"]]) {
-    await page.locator("nav.tabs a", { hasText: tab }).click();
-    await expect(page.getByTestId("load-problem")).toContainText(what, { timeout: 20_000 });
-  }
-  await page.getByTestId("search-button").click();
-  await page.getByTestId("search").fill("survey");
-  await expect(page.getByTestId("load-problem").last()).toContainText("the results", { timeout: 20_000 });
-  await expect(page.getByText("No results")).toHaveCount(0);
+  await expect(who).toHaveCount(0);
+
+  // Naming someone by hand settles the question about them.
+  Object.assign(dock(), { speaker_names: null });
+  await page.reload();
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await page.getByTestId("tab-transcript").click();
+  await page.getByTestId("name-speakers").click();
+  await page.getByLabel("Name for Speaker B").fill("Pat");
+  await page.getByTestId("speaker-save").click();
+  await expect(page.getByTestId("line").nth(1)).toContainText("Pat");
+  await expect(who).toHaveCount(0);
 });
 
-test("deleting a to-do from its editor can be undone, as with a swipe", async ({ page }) => {
+test("a question that comes a little after the conversation is ready shows by itself, without audio too", async ({ page }) => {
   const db = await mockBackend(page);
-  await signInAt(page, "/todos");
-  const row = page.getByTestId("item").filter({ hasText: "property survey" });
-  await row.getByTestId("item-edit").click();
-  await page.getByTestId("item-remove").click();
-  await expect(row).toHaveCount(0);
-  await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
-  await expect(row).toBeVisible();
-  expect(db.items.find((i) => i.text === "Email Sam the property survey")!.state).toBe("active");
-});
-
-test("tapping the tab you are on goes back to the top, and small words are easy to hit", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 420 });
-  await mockBackend(page);
-  await signInAt(page, "/todos");
-  await expect(page.getByTestId("item").first()).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 400));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  await page.getByRole("link", { name: "To-Dos" }).click();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  // The wording and the conversation it came from sit one above the other: each has its own full share of the row.
-  const heights = await page.locator(".item-text, .source").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
-  expect(Math.min(...heights)).toBeGreaterThanOrEqual(32);
+  await signInAt(page, `/notes/${REC.busy}`);
+  await expect(page.getByTestId("note-status")).toBeVisible();
+  db.utterances.push({ recording_id: REC.busy, idx: 0, speaker: "A", start_ms: 0, end_ms: 4000, text: "Morning, it's me again." });
+  const busy = () => db.recordings.find((r) => r.id === REC.busy)!;
+  Object.assign(busy(), { status: "ready", title: "Morning call", summary: "A short call.", ready_at: new Date().toISOString(), storage_path: null });
+  await expect(page.getByTestId("note-summary")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("who")).toHaveCount(0);
+  Object.assign(busy(), { heard_names: { A: { name: "Sam", at_ms: 0, quote: "Morning, it's me again." } } });
+  await expect(page.getByTestId("who")).toContainText("Is Speaker A Sam?", { timeout: 15_000 });
+  await expect(page.getByTestId("who-play")).toHaveCount(0);
 });

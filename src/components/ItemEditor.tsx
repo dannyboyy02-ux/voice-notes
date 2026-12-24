@@ -2,15 +2,14 @@
 
 import { useState } from "react";
 import { useEscape } from "@/lib/client/use-escape";
-import { doneToday } from "@/lib/done";
 import { localIso } from "@/lib/format";
 import type { Item } from "@/lib/types";
 import { useApp } from "./AppShell";
 
 /** Changing a to-do or reminder: its wording and its date and time (giving a to-do a time makes it a reminder), or removing it. */
-export default function ItemEditor({ item, onClose, onChange, onSaved }: { item: Item; onClose: () => void; /** Writes a change and shows it, as a swipe does. */ onChange: (values: Partial<Item>) => void | Promise<void>; onSaved: (changed: Partial<Item> & { id: string }) => void }) {
+export default function ItemEditor({ item, onClose, onSaved }: { item: Item; onClose: () => void; onSaved: (changed: Partial<Item> & { id: string }) => void }) {
   useEscape(onClose);
-  const { db, notify, refreshOverdue } = useApp();
+  const { db, refreshOverdue } = useApp();
   const [text, setText] = useState(item.text);
   const [when, setWhen] = useState(item.due_at ? localIso(item.due_at) : "");
   const [busy, setBusy] = useState(false);
@@ -42,16 +41,6 @@ export default function ItemEditor({ item, onClose, onChange, onSaved }: { item:
     void write(patch);
   };
 
-  // The same as Delete on a swipe, with the same way back.
-  const remove = () => {
-    // Undo would mark something completed on an earlier day as completed today, so that is asked first instead.
-    const old = item.state === "done" && !doneToday(item);
-    if (old && !confirm("Delete this for good?")) return;
-    onClose();
-    notify("Deleted", old ? undefined : () => onChange({ state: item.state }));
-    void onChange({ state: "dismissed" });
-  };
-
   return (
     <div className="sheet-back" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Edit item" onClick={(e) => e.stopPropagation()} data-testid="item-editor">
@@ -68,7 +57,7 @@ export default function ItemEditor({ item, onClose, onChange, onSaved }: { item:
           <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={save} data-testid="item-save">Save</button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>
         </div>
-        <button className="text-btn" style={{ color: "var(--rec)", alignSelf: "center" }} disabled={busy} onClick={remove} data-testid="item-remove">Delete</button>
+        <button className="text-btn" style={{ color: "var(--rec)", alignSelf: "center" }} disabled={busy} onClick={() => void write({ state: "dismissed" })} data-testid="item-remove">Remove</button>
       </div>
     </div>
   );

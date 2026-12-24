@@ -59,8 +59,6 @@ export default function ConversationMenu({ row, peek = true, onClose, onChanged,
     return () => { live = false; };
   }, [db, folders]);
 
-  const folderName = (id: string | null | undefined) => (id ? folderList.find((f) => f.id === id)?.name : undefined);
-
   /** Runs something that needs the phone's share sheet or clipboard. A cancel is not an error. */
   const deliver = async (label: string, run: () => Promise<void>, done?: string) => {
     try {
@@ -141,12 +139,11 @@ export default function ConversationMenu({ row, peek = true, onClose, onChanged,
     setMessage("Downloading the audio");
   };
 
-  const move = async (folderId: string | null, name = folderName(folderId)) => {
+  const move = async (folderId: string | null) => {
     setBusy(true);
     const { error } = await db.from("recordings").update({ folder_id: folderId }).eq("id", row.id);
     setBusy(false);
     if (error) return setMessage(`Could not move it: ${error.message}`);
-    notify(folderId ? `Moved to ${name}` : "Removed from the folder");
     onClose();
     await onChanged();
   };
@@ -158,7 +155,7 @@ export default function ConversationMenu({ row, peek = true, onClose, onChanged,
     const { data, error } = await db.from("folders").insert({ name }).select("id, name, created_at").single();
     setBusy(false);
     if (error || !data) return setMessage(`Could not create the folder: ${error?.message ?? "no reply"}`);
-    await move((data as Folder).id, (data as Folder).name);
+    await move((data as Folder).id);
   };
 
   const remove = async () => {
@@ -170,6 +167,7 @@ export default function ConversationMenu({ row, peek = true, onClose, onChanged,
     else await onChanged();
   };
 
+  const folderName = (id: string | null | undefined) => (id ? folderList.find((f) => f.id === id)?.name : undefined);
   const title = row.title ?? "Untitled recording";
 
   return (

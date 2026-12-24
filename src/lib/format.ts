@@ -59,6 +59,3 @@ export function localIso(iso: string): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-
-/** A reminder taken from a recording says so, so one planted by someone else's words is easy to spot. */
-export const reminderTitle = (item: { recording_id: string | null }) => (item.recording_id ? "Reminder from a recording" : "Reminder");

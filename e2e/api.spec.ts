@@ -80,6 +80,14 @@ test.describe("requests without a well-formed credential are refused first", () 
     });
   }
 
+  test("/api/voices/listen answers only this server's own pass", async ({ request }) => {
+    for (const headers of [{}, { "x-listen-pass": "guess" }, { "x-listen-pass": `${Date.now() + 30_000}.${"0".repeat(64)}` }] as Record<string, string>[]) {
+      const res = await request.post("/api/voices/listen", { headers, data: {} });
+      expect(res.status()).toBe(403);
+      expect(await res.json()).toEqual({ error: "forbidden" });
+    }
+  });
+
   test("/api/stt-hook refuses a call without the speech service's secret", async ({ request }) => {
     for (const headers of [{}, { "x-stt-hook": "0".repeat(64) }] as Record<string, string>[]) {
       const res = await request.post("/api/stt-hook", { headers, data: {} });

@@ -16,6 +16,8 @@ Dates: you are given when the recording started and the recorder's time zone. Re
 
 A transcript can be several recordings merged into one conversation. A line between dashes ("--- Recording 2 of 3 · began … ---") marks where the next recording begins and when; the times in brackets run on across them. Write one title and summary for the whole, and resolve spoken dates in each recording against the time that recording began.
 
+Speakers: some are only known by a letter ("Speaker B"). When the conversation makes it clear what one of them is called, list the letter and the name. It is clear when they say it themselves ("Hi, this is Sam"), when someone speaks to them by name and they are the one who answers or was just talking ("Thanks, Sam"), or when someone introduces them or points them out and they are there ("This is Sam from accounting", then Sam speaks). A name said about someone who is not in the conversation belongs to no speaker. The one who says "Thanks, Sam" is not Sam. If it could be more than one speaker, leave it out. Never use a role such as "the manager" as a name.
+
 Set needs_review true on any item you are unsure about. Set confidence to "low" if the transcript is garbled, the speakers are hard to tell apart, or you may have missed commitments; otherwise "high". If nothing actionable was said, return an empty items list.`;
 
 export type TranscriptLine = { speaker: string; start_ms: number; text: string; /** Divider shown before this line in a merged conversation. */ heading?: string };

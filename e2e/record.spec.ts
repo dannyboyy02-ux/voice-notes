@@ -429,6 +429,8 @@ test("the iPhone app's own recorder is shown and steered here, survives a reload
   expect(await page.evaluate(() => (window as unknown as App).app.done)).toEqual([]);
   await expect(page.getByTestId("strip")).toHaveCount(0);
 
+  await page.goto("/settings");
+  await expect(page.getByTestId("push-state")).toHaveText("Off");
 });
 
 test("a recording the iPhone app finished while this page was away is collected on opening, and a refused microphone is said", async ({ page }) => {
@@ -501,7 +503,6 @@ test("signing in on the iPhone connects the Apple Watch by itself, and Settings 
   await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.getByTestId("watch-state")).toHaveText("Connected");
 
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Sign Out" }).click();
   await expect(page.getByLabel("Password")).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("forgot"))).toBe("1");
