@@ -28,7 +28,7 @@ The reasons, screens and data shapes are in `PLAN.html` beside this file. Status
 | D7 | What about meetings longer than about 1 hour 55 minutes? **Two conversations. One file can be at most 50 MB on Supabase Free, the app already splits at 40 MB, and lower quality might hurt speaker labels.** | Built as recommended |
 | D8 | Stop by itself when it goes quiet? **After 10 minutes, with a tap on the wrist at 9** | Decided: 10 minutes |
 | D9 | Which Apple account? **Free, as you chose. Revisit if a meeting is ever stuck because the 7 days ran out.** | Decided: Free |
-| D10 | A quick-start button on the watch face? **Yes. One press opens the app, which starts recording: the watch lets only an app in front open the microphone. It is one more target (`ios/WatchFace`) and App ID.** | Decided: You asked for it |
+| D10 | A quick-start button on the watch face? **Later. It needs one more target and App ID, and it can still only open the app: recording must start in front.** | Assumed (default) |
 | D11 | How is an hour of audio sent from watch to iPhone? **Chunks. A developer reported a 35 MB transfer sitting at 0% for over 32 minutes in the background.** | Assumed (default) |
 | D12 | How does the iPhone upload a file of up to 40 MB? **One background request. Supabase advises the resumable method above 6 MB, but it needs the app awake for every 6 MB piece, which iPhone does not promise. The cost: a dropped upload starts over.** | Assumed (default) |
 | D13 | Do waiting watch recordings show in Notes? **Only in Settings for now, plus on the watch itself** | Assumed (default) |

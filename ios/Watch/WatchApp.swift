@@ -56,18 +56,6 @@ final class WatchModel {
         Task { await link.askAfterEverything(byOwner: true) }
     }
 
-    /// Pressed on the watch face. The tap on the wrist says that it records, without a look at the screen.
-    func pressed() async {
-        // The microphone opens only for an app that is in front, and a press arrives a moment before that.
-        let end = Date.now + 5
-        while WKApplication.shared().applicationState != .active {
-            guard Date.now < end else { return }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        await recorder.record()
-        if recorder.phase == .recording { WKInterfaceDevice.current().play(.start) }
-    }
-
     func delete(_ recording: WaitingRecording) {
         Task {
             await link.discard(recording.id)

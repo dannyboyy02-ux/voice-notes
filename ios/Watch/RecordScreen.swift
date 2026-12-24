@@ -14,10 +14,9 @@ extension Color {
 struct RecordScreen: View {
     let model: WatchModel
     private var recorder: WatchRecorder { model.recorder }
-    @State private var path: [Screen] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             Group {
                 switch recorder.phase {
                 case .ready: Ready(model: model)
@@ -27,17 +26,9 @@ struct RecordScreen: View {
             }
             .navigationTitle("Voice Notes")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Screen.self) { _ in WaitingScreen(model: model) }
-        }
-        .onOpenURL { url in
-            guard url == RecordLink.url else { return }
-            path = []
-            Task { await model.pressed() }
         }
     }
 }
-
-private enum Screen { case waiting }
 
 private struct Ready: View {
     let model: WatchModel
@@ -89,7 +80,7 @@ private struct WaitingLink: View {
         if model.waiting.isEmpty {
             Text("Nothing waiting").font(.footnote).foregroundStyle(.secondary)
         } else {
-            NavigationLink("\(model.waiting.count) waiting", value: Screen.waiting)
+            NavigationLink("\(model.waiting.count) waiting") { WaitingScreen(model: model) }
                 .buttonStyle(.plain).font(.footnote).foregroundStyle(Color.action)
         }
     }

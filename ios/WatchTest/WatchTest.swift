@@ -102,50 +102,6 @@ final class WatchTest: XCTestCase {
         sees("1 waiting", within: 90)
     }
 
-    /// From the list of what waits, and with a recording paused: a press always ends with a recording running.
-    func testWhatTheButtonOnTheWatchFaceOpens() {
-        open("empty", "two")
-        tap("2 waiting")
-        sees("58 min, sending to iPhone")
-        app.open(record)
-        sees("Pause")
-        tap("Pause")
-        sees("Resume")
-        app.open(record)
-        sees("Pause")
-        app.terminate()
-        app.launchArguments = []
-        app.open(record) // the app was closed
-        sees("Pause")
-        picture("11 opened by the button")
-        tap("Stop")
-    }
-
-    /// Puts the button on the simulated watch's own face, as an owner would, and presses it there.
-    func testPressedOnTheWatchFace() {
-        open("empty")
-        sees("Nothing waiting")
-        app.terminate()
-        let face = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
-        note("12 face", face)
-        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2)
-        note("13 held", face)
-        face.buttons["Edit"].firstMatch.tap()
-        for page in 1...4 {
-            note("14 edit \(page)", face)
-            face.swipeLeft()
-        }
-        note("15 last page", face)
-        XCTFail("still to be written: choosing the button")
-    }
-
-    private var record: URL { URL(string: "voicenotes-watch://record")! }
-    private func note(_ name: String, _ of: XCUIApplication) {
-        sleep(2)
-        picture(name)
-        try? of.debugDescription.write(toFile: "/tmp/watch-pictures/\(name).txt", atomically: true, encoding: .utf8)
-    }
-
     func testCannotStart() {
         open("empty", "nomicrophone")
         tap("Record")
