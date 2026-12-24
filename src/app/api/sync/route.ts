@@ -1,8 +1,7 @@
-import { after } from "next/server";
 import { requireOwner } from "@/lib/server/auth";
 import { adminDb } from "@/lib/server/db";
 import { appUrl, missingEnv } from "@/lib/server/env";
-import { askToListen } from "@/lib/server/voices";
+import { voicesEnabled } from "@/lib/server/voices";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +18,6 @@ export async function POST(req: Request) {
     db.rpc("set_owner", { p_owner: owner.userId }),
     db.rpc("scheduler_state"),
   ]);
-  // Conversations whose voices are still to be listened to: ones from before, or a try that did not finish.
-  after(() => askToListen(owner.userId, req));
   return Response.json({
     ok: true,
     userId: owner.userId,
@@ -29,5 +26,6 @@ export async function POST(req: Request) {
     databaseError: set.error?.message ?? state.error?.message ?? null,
     scheduler: state.data ?? null,
     ownerSaved: !savedOwner.error,
+    voiceRecognition: voicesEnabled(),
   });
 }

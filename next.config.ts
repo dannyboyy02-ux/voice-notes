@@ -2,15 +2,10 @@ import type { NextConfig } from "next";
 import { securityHeaders } from "./src/lib/security-headers";
 
 const nextConfig: NextConfig = {
-  // Listening to voices needs ffmpeg, the program that runs the voice model, and the model: kept out of the
-  // bundler and shipped with the one route that uses them, for the server's kind of machine only.
-  serverExternalPackages: ["@ffmpeg-installer/ffmpeg", "onnxruntime-node"],
-  outputFileTracingIncludes: {
-    "/api/voices/listen": ["./models/voice.onnx", "./node_modules/@ffmpeg-installer/linux-x64/**", "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/**"],
-  },
-  outputFileTracingExcludes: {
-    "/api/voices/listen": ["./node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**", "./node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**"],
-  },
+  // ffmpeg (used only to cut a voice sample for voice recognition) is a binary: kept out of the bundler and
+  // shipped with the one function that runs it.
+  serverExternalPackages: ["@ffmpeg-installer/ffmpeg"],
+  outputFileTracingIncludes: { "/api/voices": ["./node_modules/@ffmpeg-installer/linux-x64/**"] },
   async headers() {
     return [
       {

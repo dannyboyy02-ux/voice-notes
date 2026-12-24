@@ -85,35 +85,21 @@ create table if not exists public.utterances (
 create index if not exists utterances_fts on public.utterances using gin (fts);
 alter table public.utterances add column if not exists segment smallint not null default 0;
 
--- Voices: how each speaker of each conversation sounds (a voiceprint: 512 numbers, made on the app's own server),
--- so the app can ask whether someone new sounds like someone the owner has named. Who a voice belongs to is
--- read from its conversation (speaker_names); "name" is filled in only when that conversation is deleted.
+-- Voice recognition (optional: used only when PYANNOTE_API_KEY is set in Vercel). A voice is remembered when
+-- the owner names a speaker: a voiceprint is a compact description of how someone sounds, made from a short
+-- sample of them alone. New recordings are matched against the voices remembered and named for the owner.
 create table if not exists public.voices (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  name text check (char_length(name) between 1 and 40),
+  name text not null check (char_length(name) between 1 and 40),
   voiceprint text not null,
   source_recording_id uuid references public.recordings (id) on delete set null,
   created_at timestamptz not null default now()
 );
-alter table public.voices alter column name drop not null;
-drop index if exists public.voices_user_name;
-alter table public.voices add column if not exists speaker text not null default 'A';
--- How much speech it was made from, and whether that was clear enough to recognize the person by.
-alter table public.voices add column if not exists ms integer not null default 0;
-alter table public.voices add column if not exists sure boolean not null default false;
--- A few seconds of them alone, to play back: {recording_id, from_ms, to_ms, text}.
-alter table public.voices add column if not exists clip jsonb;
--- Names the owner said it is not, in small letters; "*" means never ask.
-alter table public.voices add column if not exists declined text[] not null default '{}';
-create unique index if not exists voices_speaker on public.voices (source_recording_id, speaker);
--- Whether a conversation's voices have been listened to, how often that was tried, and when last.
-alter table public.recordings add column if not exists voices_done boolean not null default false;
-alter table public.recordings add column if not exists voices_tries smallint not null default 0;
-alter table public.recordings add column if not exists voices_at timestamptz;
--- Left from an earlier way of recognizing voices that was never switched on.
-alter table public.recordings drop column if exists voice_job;
-alter table public.recordings drop column if exists voice_job_at;
+create unique index if not exists voices_user_name on public.voices (user_id, lower(name));
+-- A recognition job waiting at pyannoteAI for a recording, and when it was sent.
+alter table public.recordings add column if not exists voice_job text;
+alter table public.recordings add column if not exists voice_job_at timestamptz;
 
 create table if not exists public.items (
   id uuid primary key default gen_random_uuid(),
@@ -229,7 +215,7 @@ begin
     execute format(
       'create policy own_rows on public.%I for all to authenticated using (user_id = (select auth.uid()) and (select public.is_owner())) with check (user_id = (select auth.uid()) and (select public.is_owner()))', t);
   end loop;
-  foreach t in array array['utterances', 'llm_runs'] loop
+  foreach t in array array['utterances', 'llm_runs', 'voices'] loop
     execute format('drop policy if exists own_rows_read on public.%I', t);
     execute format(
       'create policy own_rows_read on public.%I for select to authenticated using (user_id = (select auth.uid()) and (select public.is_owner()))', t);
@@ -239,10 +225,12 @@ end $$;
 revoke all on all tables in schema public from anon;
 revoke all on schema private from anon, authenticated;
 
--- Voices are the server's alone: the app sees names and clips through it, never a voiceprint.
+-- Voices: the app may list them and forget one (Settings); only the server remembers a voice.
+revoke insert, update, delete on public.voices from authenticated;
+grant select, delete on public.voices to authenticated;
 drop policy if exists voices_forget on public.voices;
-drop policy if exists own_rows_read on public.voices;
-revoke all on public.voices from authenticated;
+create policy voices_forget on public.voices for delete to authenticated
+  using (user_id = (select auth.uid()) and (select public.is_owner()));
 
 -- The phone may set only these columns of a recording. Status, transcript ids, costs, dates and the
 -- rest are the server's: the background worker trusts them, so a client must not be able to change them.
@@ -288,22 +276,6 @@ create trigger recordings_trash_time before update on public.recordings
 drop trigger if exists recordings_touch on public.recordings;
 create trigger recordings_touch before update on public.recordings
   for each row execute function public.touch_updated_at();
-
--- When a conversation is deleted for good, so are the voices in it nobody was named for. A person the owner
--- named is still recognized afterwards: the name moves onto the voice, and what they said goes.
-create or replace function private.keep_named_voices() returns trigger
-language plpgsql security definer set search_path = '' as $$
-begin
-  delete from public.voices v where v.source_recording_id = old.id
-    and (coalesce(old.speaker_names ->> v.speaker, '') = ''
-         -- A merged conversation that has been listened to speaks for the ones it was made from.
-         or exists (select 1 from public.voices m where m.source_recording_id = old.merged_into));
-  update public.voices v set name = left(old.speaker_names ->> v.speaker, 40), clip = null where v.source_recording_id = old.id;
-  return old;
-end $$;
-drop trigger if exists recordings_keep_voices on public.recordings;
-create trigger recordings_keep_voices before delete on public.recordings
-  for each row execute function private.keep_named_voices();
 
 -- done_at follows the state: stamped when an item becomes done, kept while it stays done, cleared when it
 -- is opened again. Whatever the phone sends for done_at is ignored. The one exception is the server saving
@@ -510,6 +482,8 @@ begin
      or exists (select 1 from public.recordings
                  where status in ('uploaded', 'transcribing', 'transcribed', 'extracting'))
      or exists (select 1 from public.recordings where deleted_at < now() - interval '30 days')
+     -- A voice recognition job waiting for its answer.
+     or exists (select 1 from public.recordings where voice_job is not null)
      or exists (select 1 from public.recordings
                  where status = 'ready' and storage_path is not null and audio_deleted_at is null
                    and ready_at < now() - interval '30 days')

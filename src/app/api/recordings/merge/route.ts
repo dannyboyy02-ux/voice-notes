@@ -5,7 +5,6 @@ import { requireOwner } from "@/lib/server/auth";
 import { readNames } from "@/lib/speakers";
 import { adminDb } from "@/lib/server/db";
 import { runUntilIdle } from "@/lib/server/tick";
-import { askToListen } from "@/lib/server/voices";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -145,6 +144,6 @@ export async function POST(req: Request) {
   if (released.error) return undo(released.error.message);
 
   // Claude reads the joined transcript straight away for one title and summary, as after an upload.
-  after(() => Promise.all([runUntilIdle(owner.userId), askToListen(owner.userId, req)]).then(() => undefined));
+  after(() => runUntilIdle(owner.userId).then(() => undefined));
   return Response.json({ id, ...preview(plan) });
 }

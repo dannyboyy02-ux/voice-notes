@@ -16,7 +16,6 @@ import { InnerTop } from "@/components/ScreenTop";
 import SwipeItem from "@/components/SwipeItem";
 import { PlayerBar, usePlayer } from "@/components/Player";
 import SpeakerSheet from "@/components/SpeakerSheet";
-import WhoIsThis from "@/components/WhoIsThis";
 import { api } from "@/lib/client/supabase";
 import { dateTime, duration, runningClock, when } from "@/lib/format";
 import { readPieces, seamText } from "@/lib/merge";
@@ -61,8 +60,6 @@ function Note() {
   const [lines, setLines] = useState<Utterance[]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [naming, setNaming] = useState<string[] | null>(null);
-  /** How many times speakers were named here: a question about who is speaking may no longer hold. */
-  const [named, setNamed] = useState(0);
   const [knownNames, setKnownNames] = useState<string[]>([]);
   const [editing, setEditing] = useState<Item | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
@@ -162,15 +159,10 @@ function Note() {
     const { error } = await db.from("recordings").update({ speaker_names: next }).eq("id", id);
     if (error) return error.message.includes("speaker_names") ? "Naming speakers needs the newest database script. Run supabase/setup.sql once." : `Could not save: ${error.message}`;
     setRec((r) => (r ? { ...r, speaker_names: next } : r));
-    setNamed((n) => n + 1);
+    // Naming a speaker also teaches the app their voice, when voice recognition is set up (best effort).
+    void api(`/api/voices`, { recordingId: id, names: next }).catch(() => {});
     return null;
   };
-  const showName = (speaker: string, name: string | null) => setRec((r) => {
-    if (!r) return r;
-    const next = readNames(r.speaker_names);
-    if (name) next[speaker] = name; else delete next[speaker];
-    return { ...r, speaker_names: next };
-  });
   const saveTitle = async () => {
     const clean = (titleDraft ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
     setTitleDraft(null);
@@ -250,8 +242,6 @@ function Note() {
       )}
 
       {tab !== "zeus" && sources.length > 0 && !recording && <AboveBar><PlayerBar player={player} totalMs={totalMs} /></AboveBar>}
-
-      <WhoIsThis recordingId={id} processing={processing} readyAt={rec.ready_at} labels={labels} names={names} named={named} shown={tab !== "zeus"} playing={player.playing} onPlay={player.toggle} onName={showName} />
 
       {tab === "summary" && (
         <>

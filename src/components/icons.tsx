@@ -29,7 +29,6 @@ export const ClockIcon = draw(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7
 export const SendIcon = draw(<path d="M12 19V5.5M6 11l6-6 6 6" />, 20, 2.4);
 export const PlayIcon = draw(<path d="M8 5.2v13.6L19 12z" fill="currentColor" />, 20, 2);
 export const PauseIcon = draw(<path d="M8.5 5.5v13M15.5 5.5v13" strokeWidth={4} />, 22, 2);
-export const StopIcon = draw(<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />, 20, 2);
 const fifteen = <text x="12" y="15.4" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none">15</text>;
 export const Back15Icon = draw(<><path d="M5.2 9.2A7.8 7.8 0 1 1 4.2 13M5.4 4.6v4.8h4.8" />{fifteen}</>, 27, 1.6);
 export const Ahead15Icon = draw(<><path d="M18.8 9.2A7.8 7.8 0 1 0 19.8 13M18.6 4.6v4.8h-4.8" />{fifteen}</>, 27, 1.6);
@@ -40,4 +39,3 @@ export const MoonIcon = draw(<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7
 export const BellIcon = draw(<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4" />);
 export const CheckIcon = draw(<path d="M5.5 12.5l4.3 4.3L18.5 7.5" />, 20, 2.4);
 export const UpIcon = draw(<path d="M12 19V5.5M6 11l6-6 6 6" />, 20, 2);
-export const PeopleIcon = draw(<><circle cx="12" cy="8.2" r="3.7" /><path d="M4.8 19.5a7.2 7.2 0 0 1 14.4 0" /></>);
