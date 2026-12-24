@@ -19,6 +19,13 @@ enum SelfTest {
         return model
     }
 
+    static var microphoneOff: Bool { ProcessInfo.processInfo.arguments.contains("nomicrophone") }
+    /// The simulated microphone hears nothing, so a voice or a quiet room is made up here. The recording itself is real.
+    static var level: Double? {
+        let wanted = ProcessInfo.processInfo.arguments
+        return wanted.contains("voice") ? .random(in: -45 ... -12) : wanted.contains("quiet") ? -58 : nil
+    }
+
     private static func today(_ hour: Double) -> Date { Calendar.current.startOfDay(for: .now) + hour * 3600 }
 
     private static func keep(_ store: WatchStore, started: Date, minutes: Double, onPhone: Bool, finished: Date = .now) {

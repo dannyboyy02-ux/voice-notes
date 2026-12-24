@@ -19,7 +19,12 @@ final class WatchMicrophone: NSObject, Microphone {
         center.addObserver(self, selector: #selector(sessionLost), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     }
 
-    func allowed() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+    func allowed() async -> Bool {
+        #if SELFTEST
+        if SelfTest.microphoneOff { return false }
+        #endif
+        return await AVAudioApplication.requestRecordPermission()
+    }
 
     func start(_ file: URL) throws {
         try session.setCategory(.record)
@@ -41,6 +46,9 @@ final class WatchMicrophone: NSObject, Microphone {
     var time: TimeInterval { recorder?.currentTime ?? 0 }
 
     var level: Double? {
+        #if SELFTEST
+        if let level = SelfTest.level { return level }
+        #endif
         recorder?.updateMeters()
         // The floor of the meter means that no sound is arriving, not that the room is quiet.
         return recorder.map { Double($0.averagePower(forChannel: 0)) }.flatMap { $0 > -120 ? $0 : nil }

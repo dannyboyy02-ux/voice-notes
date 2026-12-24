@@ -83,7 +83,7 @@ A personal iPhone home-screen web app. Record a thought or a meeting; a minute o
 ```bash
 npm run lint
 npm run typecheck
-npm test        # 226 unit tests, then 55 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
+npm test        # 233 unit tests, then 62 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
 npm run build
 ```
 
@@ -99,6 +99,7 @@ Verified against the live services by the self-test: the pipeline from uploaded 
 Not yet verified:
 
 - Anything on a real iPhone: recording, wake lock, interruptions, the Home Screen login, push delivery, the Shortcuts hand-off.
+- The Apple Watch app on a real watch: an hour with the wrist down, the transfer to the iPhone, the upload with the iPhone locked, and the taps on the wrist. Its screens are tested in a simulated watch, and what the iPhone app sends was run against a local Supabase with this repository's `supabase/setup.sql`.
 - The phone's resumable upload against real Supabase Storage (tested only against mocks).
 - Zeus changing to-dos against the live model (its tools are tested for input validation only; the browser test uses a mocked reply).
 - Swipe-to-delete and press-and-hold on a real touchscreen (tested with a simulated drag, a held mouse button and a right-click).

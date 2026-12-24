@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the watch app as a finger would, in a simulated Apple Watch with its real microphone code. Run by
+/// Uses the watch app as a finger would, in a simulated Apple Watch. Run by
 /// .github/workflows/watch.yml, which keeps the pictures.
 @MainActor
 final class WatchTest: XCTestCase {
@@ -31,7 +31,7 @@ final class WatchTest: XCTestCase {
     }
 
     func testRecordsPausesResumesStopsAndDeletes() {
-        open("empty")
+        open("empty", "voice")
         sees("Nothing waiting")
         picture("1 ready")
         tap("Record")
@@ -90,17 +90,22 @@ final class WatchTest: XCTestCase {
         picture("8 late")
     }
 
-    /// The simulated microphone hears nothing or a steady hum, so the room counts as quiet unless it hears nothing at all.
-    func testGoingQuiet() throws {
+    /// The recording is real; how loud the room is, is made up (SelfTest), because a simulated microphone hears nothing.
+    func testGoingQuietWarnsAndThenStopsAndSends() {
         open("empty", "quiet")
         tap("Record")
-        guard app.buttons["Keep Recording"].waitForExistence(timeout: 40) else {
-            picture("9 not quiet")
-            throw XCTSkip("the simulated microphone gives no sound level")
-        }
         sees("Quiet for 9 minutes")
         picture("9 going quiet")
         tap("Keep Recording")
         sees("Pause")
+        sees("Quiet for 9 minutes")
+        sees("1 waiting", within: 90)
+    }
+
+    func testCannotStart() {
+        open("empty", "nomicrophone")
+        tap("Record")
+        sees("The microphone is off for Voice Notes")
+        picture("10 cannot start")
     }
 }
