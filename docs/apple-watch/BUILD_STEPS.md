@@ -1,6 +1,6 @@
 # Build steps: Voice Notes on Apple Watch
 
-The reasons, screens and data shapes are in `PLAN.html` beside this file. Status: not started.
+The reasons, screens and data shapes are in `PLAN.html` beside this file. Status: built on 24 December 2026, all steps at once, because the owner asked for one check of the finished product. What only a real watch and iPhone can show is still open: see "Not yet verified" in the README. The steps below are the plan as it was; the code is described in the README. Step 8 changed: the owner wants nothing to sign in to for the watch, so there is no password box.
 
 ## Rules
 
@@ -23,9 +23,9 @@ The reasons, screens and data shapes are in `PLAN.html` beside this file. Status
 | D2 | How do recordings travel? **Through the iPhone** | Decided: iPhone always with you |
 | D3 | Must they go without you opening the iPhone app? **By itself** | Decided: By itself |
 | D4 | When does the watch delete its copy? **Right after the server confirms** | Decided: Right away |
-| D5 | How does the iPhone app sign in for background uploads? **Its own password box. Borrowing would have two programs using one single-use token, and Supabase ends the session when that goes wrong. A link lasts 2 hours, less than a phone may wait.** | Assumed (default) |
+| D5 | How does the iPhone app sign in for background uploads? **Nothing to type. The page, where you are signed in already, fetches a one-time code from this app's server and hands it to the iPhone app, which turns it into a sign-in of its own.** | Decided: No sign-in for the watch |
 | D6 | Does Sign Out in the web app also disconnect the watch? **Yes. It is what Sign Out does to every device today, and it is the safer meaning.** | Assumed (default) |
-| D7 | What about meetings longer than about 1 hour 55 minutes? **Two conversations. One file can be at most 50 MB on Supabase Free, the app already splits at 40 MB, and lower quality might hurt speaker labels.** | Open |
+| D7 | What about meetings longer than about 1 hour 55 minutes? **Two conversations. One file can be at most 50 MB on Supabase Free, the app already splits at 40 MB, and lower quality might hurt speaker labels.** | Built as recommended |
 | D8 | Stop by itself when it goes quiet? **After 10 minutes, with a tap on the wrist at 9** | Decided: 10 minutes |
 | D9 | Which Apple account? **Free, as you chose. Revisit if a meeting is ever stuck because the 7 days ran out.** | Decided: Free |
 | D10 | A quick-start button on the watch face? **Later. It needs one more target and App ID, and it can still only open the app: recording must start in front.** | Assumed (default) |
@@ -42,7 +42,7 @@ An Open decision blocks the step it names. An Assumed default may be built, and 
 | H1 | A Mac with an Xcode that can run apps on watchOS 26.6. Xcode 26.x needs macOS Sequoia 15.6 or later. Xcode 27 needs macOS Tahoe 26.6 or later. | You | 2 |
 | H2 | Developer Mode on the watch, and the watch paired with the iPhone you build to | You | 2 |
 | H3 | An hour of test talking, and later three real meetings where everyone knows they are recorded | You | 1, 3, 11 |
-| H4 | Your Voice Notes password, typed once on the iPhone | You | 8 |
+| H4 | (Not needed any more) Your Voice Notes password | You | 8 |
 | H7 | Approval to merge the web parts of steps 8 and 10, since the iPhone app always shows the live site | You | 8, 10 |
 | H5 | The iPhone workflow running on GitHub's Mac | GitHub | 2, 5 to 10 |
 | H6 | In Supabase, Authentication > Sessions: Single session per user is off, and no time limit is set | You | 8 |
