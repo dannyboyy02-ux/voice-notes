@@ -5,9 +5,11 @@ import WebKit
 /// Built only by .github/workflows/ios.yml, never into the app on a phone.
 /// Starts recording by itself and writes down every second what the recorder is doing, while LockScreenTest locks the
 /// phone and uses the buttons there. Then the web app's page collects the recording and measures it.
+/// Started for ReminderTest instead, the page switches reminders on and hands over two: one is taken back, one is due.
 @MainActor
 enum SelfTest {
-    private static let log = URL.documentsDirectory.appending(path: "selftest.log")
+    private static let reminders = ProcessInfo.processInfo.arguments.contains("reminders")
+    private static let log = URL.documentsDirectory.appending(path: reminders ? "reminders.log" : "selftest.log")
 
     final class Listener: NSObject, WKScriptMessageHandler {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { SelfTest.write("\(message.body)") }
@@ -20,21 +22,39 @@ enum SelfTest {
 
     static func prepare(_ config: WKWebViewConfiguration) {
         config.userContentController.add(Listener(), name: "selftest")
-        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        Task { await run() }
+        config.userContentController.addUserScript(WKUserScript(source: reminders ? reminderScript : script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        if !reminders { Task { await run() } }
     }
 
     private static func run() async {
         let recorder = VoiceRecorder.shared
         do { try await recorder.start(quietMs: 0) } catch { return write("start failed: \(error)") }
         // Watched for as long as the test runs. The buttons on the lock screen do the rest.
-        for second in 1...240 {
+        for second in 1...1200 {
             try? await Task.sleep(for: .seconds(1))
             let s = recorder.status
             let hidden = UIApplication.shared.applicationState != .active
             write("\(Date().formatted(.iso8601.time(includingFractionalSeconds: false))) \(second) s \(hidden ? "hidden" : "in front") \(s.phase)\(s.held ? " held" : "") recorded \(Int(s.activeMs / 1000)) level \(s.level.map { String(format: "%.2f", $0) } ?? "none") bands \(VoiceRecorder.bands)")
         }
     }
+
+    private static let reminderScript = """
+    (async () => {
+      const say = (s) => webkit.messageHandlers.selftest.postMessage('page: ' + s);
+      const ask = (m) => webkit.messageHandlers.reminders.postMessage(m);
+      const began = Date.now();
+      try {
+        say('asking at ' + location.pathname);
+        say('at ' + location.pathname + ', reminders ' + await ask({ ask: 'state' }) + ' after ' + (Date.now() - began) + ' ms');
+        if (location.pathname !== '/') return;
+        say('switched ' + await ask({ ask: 'on' }));
+        const one = (id, body, wait) => ({ id, title: 'Reminder', body, at: Date.now() + wait });
+        await ask({ ask: 'set', reminders: JSON.stringify([one('a', 'Taken back', 40000)]) });
+        await ask({ ask: 'set', reminders: JSON.stringify([one('b', 'Call the county', 45000)]) });
+        say('handed over');
+      } catch (e) { say('error ' + e); }
+    })();
+    """
 
     private static let script = """
     (async () => {

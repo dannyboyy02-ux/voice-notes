@@ -1,5 +1,6 @@
 import "server-only";
 import { recordingAnchor } from "../dates";
+import { reminderTitle } from "../format";
 import { buildItemRows, onlyNewItems } from "../items";
 import { readPieces, withHeadings } from "../merge";
 import { readNames } from "../speakers";
@@ -235,9 +236,7 @@ export async function runTick(budgetMs = 60_000): Promise<TickReport> {
       if (owner && item.user_id !== owner) continue;
       let via = "in-app only";
       try {
-        // A reminder taken from a recording says so, so one planted by someone else's words is easy to spot.
-        const title = item.recording_id ? "Reminder from a recording" : "Reminder";
-        const r = await sendPush(item.user_id, { title, body: item.text, url: "/todos", tag: `item-${item.id}` });
+        const r = await sendPush(item.user_id, { title: reminderTitle(item), body: item.text, url: "/todos", tag: `item-${item.id}` });
         via = r.subscriptions === 0 ? "in-app only (no phone subscribed)" : `push sent to ${r.sent} of ${r.subscriptions}`;
         if (r.errors.length) via += `; ${r.errors[0]}`;
       } catch (e) {

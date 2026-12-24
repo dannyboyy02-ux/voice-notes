@@ -20,6 +20,7 @@ final class WebViewController: UIViewController {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: RecorderBridge.name)
+        config.userContentController.addScriptMessageHandler(Reminders.shared, contentWorld: .page, name: Reminders.name)
         #if SELFTEST
         SelfTest.prepare(config)
         #endif
@@ -46,6 +47,7 @@ final class WebViewController: UIViewController {
         }
 
         load()
+        Reminders.shared.show = { [weak self] in self?.load($0) }
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -54,9 +56,9 @@ final class WebViewController: UIViewController {
         return white > 0.5 ? .darkContent : .lightContent
     }
 
-    private func load() {
+    private func load(_ page: String = "") {
         offline.isHidden = true
-        web.load(URLRequest(url: Self.home))
+        web.load(URLRequest(url: page.isEmpty ? Self.home : Self.home.appending(path: page)))
     }
 
     private func buildOffline() {
