@@ -1,5 +1,6 @@
 name: Apple Watch app
 on:
+  workflow_dispatch:
   push:
     paths: ["ios/**", ".github/workflows/watch.yml"]
 concurrency:
