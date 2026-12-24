@@ -48,7 +48,10 @@ jobs:
           [ $ok = 1 ]
       - name: What it looked like
         if: always()
-        run: bash ios/pictures.sh /tmp/watch-pictures 400
+        run: |
+          bash ios/pictures.sh /tmp/watch-pictures 400
+          for t in /tmp/watch-pictures/*.txt; do [ -e "$t" ] && echo "SCREEN $t" && cut -c1-220 "$t" | head -150; done
+          true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: watch-pictures, path: /tmp/watch-pictures, if-no-files-found: ignore, retention-days: 7 }
