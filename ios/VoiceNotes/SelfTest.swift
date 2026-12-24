@@ -30,7 +30,7 @@ enum SelfTest {
         let recorder = VoiceRecorder.shared
         do { try await recorder.start(quietMs: 0) } catch { return write("start failed: \(error)") }
         // Watched for as long as the test runs. The buttons on the lock screen do the rest.
-        for second in 1...240 {
+        for second in 1...1200 {
             try? await Task.sleep(for: .seconds(1))
             let s = recorder.status
             let hidden = UIApplication.shared.applicationState != .active

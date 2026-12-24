@@ -4,8 +4,8 @@ import XCTest
 @MainActor
 final class LockScreenTest: XCTestCase {
     private var notes = ""
-    /// The simulated iPhone shares a small, overloaded Mac: what a real one shows at once can take it half a minute.
-    private let patience: TimeInterval = 60
+    /// The simulated iPhone shares a small, overloaded Mac: what a real one shows at once has taken it a minute and a half.
+    private let patience: TimeInterval = 180
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     func testRecordingFromTheLockScreen() throws {
@@ -13,7 +13,7 @@ final class LockScreenTest: XCTestCase {
         let app = XCUIApplication()
         app.launch() // built for the test, it starts recording by itself
         allow("microphone", within: 3) // unless it has been granted beforehand
-        sleep(5)
+        sleep(90) // iPhone first has to register the buttons of an app just installed: until then it drops every tap on them
 
         XCUIDevice.shared.press(.home)
         lock()
@@ -55,7 +55,7 @@ final class LockScreenTest: XCTestCase {
         app.launchArguments = ["reminders"]
         app.launch()
         let allow = springboard.buttons["Allow"].firstMatch
-        guard allow.waitForExistence(timeout: 5 * patience) else {
+        guard allow.waitForExistence(timeout: 2 * patience) else {
             picture("reminders not asked")
             return XCTFail("iPhone did not ask whether reminders may be shown")
         }
@@ -64,7 +64,7 @@ final class LockScreenTest: XCTestCase {
         sleep(30) // the page hands the reminders over
         XCUIDevice.shared.press(.home)
         let due = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Call the county' OR label CONTAINS 'Taken back'")).firstMatch
-        guard due.waitForExistence(timeout: 2 * patience) else {
+        guard due.waitForExistence(timeout: patience) else {
             picture("no reminder")
             describe("no reminder")
             return XCTFail("the reminder did not come up")

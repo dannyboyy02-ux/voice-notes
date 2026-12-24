@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix: { mac: [macos-26, xcode-27] }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Build the self-test
@@ -31,8 +31,11 @@ jobs:
           DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$DEVICE" -b
+          # Just started, it keeps the Mac busy for minutes, and answers taps very late.
+          for i in $(seq 1 24); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 40 ] && break; sleep 15; done
+          uptime; ps -Aro %cpu,comm | head -12
       - name: Lock it while it records, and use the buttons there
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           set -o pipefail
           mkdir -p /tmp/pictures
@@ -69,8 +72,9 @@ jobs:
           if [ -n "$at" ]; then
             day=$(date -u +%F)
             TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+16S -f %T "$at" +%T)" \
-              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"}' > /tmp/system.log || true
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"} AND subsystem != "com.apple.dt.xctest"' > /tmp/system.log || true
             wc -l /tmp/system.log
+            grep -E "Starting to run action|Failed to execute|voicenotes. Completed indexing" /tmp/system.log | cut -c1-600
             grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
           fi
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
