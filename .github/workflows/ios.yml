@@ -32,7 +32,7 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$DEVICE" -b
       - name: Lock it while it records, and use the buttons there
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           set -o pipefail
           mkdir -p /tmp/pictures
@@ -64,10 +64,6 @@ jobs:
             wc -l /tmp/system.log
             grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
           fi
-          # What iPhone's notification service said to the app.
-          xcrun simctl list runtimes | grep iOS
-          xcrun simctl spawn "$DEVICE" log show --style compact --info --last 12m --predicate 'process IN {"usernotificationsd","SpringBoard","VoiceNotes"} AND subsystem CONTAINS[c] "usernotifications" AND eventMessage CONTAINS "voicenotes"' > /tmp/notifications.log || true
-          cut -c1-260 /tmp/notifications.log | tail -120
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
         if: always()

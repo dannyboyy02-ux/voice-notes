@@ -55,13 +55,13 @@ final class LockScreenTest: XCTestCase {
         app.launchArguments = ["reminders"]
         app.launch()
         let allow = springboard.buttons["Allow"].firstMatch
-        guard allow.waitForExistence(timeout: 3 * patience) else {
+        guard allow.waitForExistence(timeout: 5 * patience) else {
             picture("reminders not asked")
             return XCTFail("iPhone did not ask whether reminders may be shown")
         }
         picture("reminder 1 asked")
         allow.tap()
-        sleep(20) // the page hands the reminders over
+        sleep(30) // the page hands the reminders over
         XCUIDevice.shared.press(.home)
         let due = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Call the county' OR label CONTAINS 'Taken back'")).firstMatch
         guard due.waitForExistence(timeout: 2 * patience) else {

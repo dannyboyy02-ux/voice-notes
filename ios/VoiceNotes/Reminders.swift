@@ -16,6 +16,8 @@ final class Reminders: NSObject, WKScriptMessageHandlerWithReply {
     var show: ((String) -> Void)? { didSet { if let tapped, let show { self.tapped = nil; show(tapped) } } }
     private var tapped: String?
     private let center = UNUserNotificationCenter.current()
+    /// Which hand-over is the latest. An earlier one still trying stops, so nothing taken back is added again.
+    private var turn = 0
 
     private struct Reminder: Decodable { let id: String, title: String, body: String, at: Double }
 
@@ -37,12 +39,13 @@ final class Reminders: NSObject, WKScriptMessageHandlerWithReply {
                 }
             case "off":
                 UserDefaults.standard.set(false, forKey: Self.switchKey)
+                turn += 1
                 center.removeAllPendingNotificationRequests()
             case "set":
                 guard let text = body["reminders"] as? String else { return (nil, "Not available.") }
                 try await set(JSONDecoder().decode([Reminder].self, from: Data(text.utf8)))
             case "test":
-                try await add(Reminder(id: "test", title: "Voice Notes", body: "Notifications work", at: 0), after: 1)
+                try await add(Reminder(id: "test", title: "Voice Notes", body: "Notifications work", at: (Date().timeIntervalSince1970 + 1) * 1000), turn: turn)
             default: return (nil, "Not available.")
             }
             return (await state(), nil)
@@ -61,21 +64,33 @@ final class Reminders: NSObject, WKScriptMessageHandlerWithReply {
 
     /// Replaces everything that was waiting, so what was changed, completed or removed is never announced.
     private func set(_ reminders: [Reminder]) async throws {
+        turn += 1
+        let mine = turn
         let isOn = await state() == "on"
+        guard mine == turn else { return }
         center.removeAllPendingNotificationRequests()
         guard isOn else { return }
-        for reminder in reminders.prefix(Self.most) {
-            let wait = reminder.at / 1000 - Date().timeIntervalSince1970
-            if wait > 0 { try await add(reminder, after: wait) }
+        for reminder in reminders.prefix(Self.most) where reminder.at / 1000 > Date().timeIntervalSince1970 {
+            try await add(reminder, turn: mine)
         }
     }
 
-    private func add(_ reminder: Reminder, after wait: TimeInterval) async throws {
+    /// Just after notifications are allowed, iPhone can still refuse one for a few seconds as "not authorized". So it is tried again.
+    private func add(_ reminder: Reminder, turn mine: Int) async throws {
         let content = UNMutableNotificationContent()
         content.title = reminder.title
         content.body = reminder.body
         content.sound = .default
-        try await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+        for attempt in 1... {
+            guard mine == turn else { return }
+            let wait = max(0.1, reminder.at / 1000 - Date().timeIntervalSince1970)
+            do {
+                return try await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+            } catch {
+                if attempt == 20 { throw error }
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     private func open(_ page: String) {
