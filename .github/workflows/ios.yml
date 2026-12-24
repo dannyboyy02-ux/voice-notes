@@ -77,11 +77,12 @@ jobs:
           EOF
           while read -r at name long; do
             day=$(date -u +%F)
+            log="/tmp/pictures/slow $name ${at//:/-}.log" # no colons: the upload refuses them
             TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+"$long"S -f %T "$at" +%T)" \
-              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd","BackgroundShortcutRunner"} AND subsystem != "com.apple.dt.xctest"' > "/tmp/pictures/slow $name $at.log" < /dev/null || true
-            echo "SLOW $name $at"; wc -l "/tmp/pictures/slow $name $at.log"
-            grep -E "Received action|Starting to run action|Finished running|Failed to execute|voicenotes. Completed indexing|timed out|[Tt]imeout" "/tmp/pictures/slow $name $at.log" | cut -c1-420 | head -60
-            grep -E "${name}Recording|$name.*[Tt]ouch|BackgroundShortcutRunner|voicenotes.*(assertion|suspend|resum)" "/tmp/pictures/slow $name $at.log" | cut -c1-330 | head -160
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd","BackgroundShortcutRunner"} AND subsystem != "com.apple.dt.xctest"' > "$log" < /dev/null || true
+            echo "SLOW $name $at"; wc -l "$log"
+            grep -E "Received action|Starting to run action|Finished running|Failed to execute|voicenotes. Completed indexing|timed out|[Tt]imeout" "$log" | cut -c1-420 | head -60
+            grep -E "${name}Recording|$name.*[Tt]ouch|BackgroundShortcutRunner|voicenotes.*(assertion|suspend|resum)" "$log" | cut -c1-330 | head -160
           done < /tmp/slow.txt
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
