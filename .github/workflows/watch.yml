@@ -50,7 +50,7 @@ jobs:
         if: always()
         run: |
           bash ios/pictures.sh /tmp/watch-pictures 400
-          for t in /tmp/watch-pictures/*.txt; do [ -e "$t" ] && echo "SCREEN $t" && cut -c1-220 "$t" | head -150; done
+          for t in /tmp/watch-pictures/*.txt; do [ -e "$t" ] && echo "SCREEN $t" && grep -E "label:|identifier:|value:" "$t" | sed -E 's/^ +//; s/0x[0-9a-f]+, //' | cut -c1-220 | head -150; done
           true
       - uses: actions/upload-artifact@v4
         if: always()
