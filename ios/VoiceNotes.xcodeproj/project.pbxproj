@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1B2C3D4E5F6000000000020 /* Band.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000021 /* Band.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A1B2C3D4E5F6000000000062 /* Watch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000049 /* Watch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,6 +26,20 @@
 			remoteGlobalIDString = A1B2C3D4E5F6000000000007;
 			remoteInfo = VoiceNotes;
 		};
+		A1B2C3D4E5F6000000000058 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1B2C3D4E5F600000000000B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B2C3D4E5F6000000000048;
+			remoteInfo = Watch;
+		};
+		A1B2C3D4E5F6000000000064 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1B2C3D4E5F600000000000B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B2C3D4E5F6000000000048;
+			remoteInfo = Watch;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -39,6 +54,17 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F6000000000063 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				A1B2C3D4E5F6000000000062 /* Watch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +73,10 @@
 		A1B2C3D4E5F6000000000001 /* VoiceNotes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoiceNotes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F6000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LockScreenTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F6000000000047 /* Watch-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Watch-Info.plist"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000049 /* Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Watch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F6000000000051 /* WatchTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WatchTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F600000000005B /* LogicTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LogicTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -68,6 +98,36 @@
 		A1B2C3D4E5F6000000000032 /* LockScreenTest */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = LockScreenTest;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000041 /* WatchShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WatchShared;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000042 /* WatchLogic */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WatchLogic;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000043 /* PhoneLogic */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PhoneLogic;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000044 /* Watch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Watch;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000045 /* WatchTest */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WatchTest;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F6000000000046 /* LogicTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LogicTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -94,6 +154,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F600000000004E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000056 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000060 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -104,7 +185,14 @@
 				A1B2C3D4E5F6000000000026 /* Shared */,
 				A1B2C3D4E5F6000000000027 /* Band */,
 				A1B2C3D4E5F6000000000032 /* LockScreenTest */,
+				A1B2C3D4E5F6000000000041 /* WatchShared */,
+				A1B2C3D4E5F6000000000042 /* WatchLogic */,
+				A1B2C3D4E5F6000000000043 /* PhoneLogic */,
+				A1B2C3D4E5F6000000000044 /* Watch */,
+				A1B2C3D4E5F6000000000045 /* WatchTest */,
+				A1B2C3D4E5F6000000000046 /* LogicTests */,
 				A1B2C3D4E5F6000000000025 /* Band-Info.plist */,
+				A1B2C3D4E5F6000000000047 /* Watch-Info.plist */,
 				A1B2C3D4E5F6000000000002 /* Info.plist */,
 				A1B2C3D4E5F6000000000006 /* Products */,
 			);
@@ -116,6 +204,9 @@
 				A1B2C3D4E5F6000000000001 /* VoiceNotes.app */,
 				A1B2C3D4E5F6000000000021 /* Band.appex */,
 				A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */,
+				A1B2C3D4E5F6000000000049 /* Watch.app */,
+				A1B2C3D4E5F6000000000051 /* WatchTest.xctest */,
+				A1B2C3D4E5F600000000005B /* LogicTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -131,15 +222,19 @@
 				A1B2C3D4E5F6000000000004 /* Frameworks */,
 				A1B2C3D4E5F600000000000A /* Resources */,
 				A1B2C3D4E5F6000000000024 /* Embed Foundation Extensions */,
+				A1B2C3D4E5F6000000000063 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				A1B2C3D4E5F600000000002B /* PBXTargetDependency */,
+				A1B2C3D4E5F6000000000065 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1B2C3D4E5F6000000000003 /* VoiceNotes */,
 				A1B2C3D4E5F6000000000026 /* Shared */,
+				A1B2C3D4E5F6000000000041 /* WatchShared */,
+				A1B2C3D4E5F6000000000043 /* PhoneLogic */,
 			);
 			name = VoiceNotes;
 			productName = VoiceNotes;
@@ -188,6 +283,72 @@
 			productReference = A1B2C3D4E5F6000000000031 /* LockScreenTest.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A1B2C3D4E5F6000000000048 /* Watch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F600000000004A /* Build configuration list for PBXNativeTarget "Watch" */;
+			buildPhases = (
+				A1B2C3D4E5F600000000004D /* Sources */,
+				A1B2C3D4E5F600000000004E /* Frameworks */,
+				A1B2C3D4E5F600000000004F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F6000000000044 /* Watch */,
+				A1B2C3D4E5F6000000000041 /* WatchShared */,
+				A1B2C3D4E5F6000000000042 /* WatchLogic */,
+			);
+			name = Watch;
+			productName = Watch;
+			productReference = A1B2C3D4E5F6000000000049 /* Watch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A1B2C3D4E5F6000000000050 /* WatchTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F6000000000052 /* Build configuration list for PBXNativeTarget "WatchTest" */;
+			buildPhases = (
+				A1B2C3D4E5F6000000000055 /* Sources */,
+				A1B2C3D4E5F6000000000056 /* Frameworks */,
+				A1B2C3D4E5F6000000000057 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1B2C3D4E5F6000000000059 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F6000000000045 /* WatchTest */,
+			);
+			name = WatchTest;
+			productName = WatchTest;
+			productReference = A1B2C3D4E5F6000000000051 /* WatchTest.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A1B2C3D4E5F600000000005A /* LogicTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F600000000005C /* Build configuration list for PBXNativeTarget "LogicTests" */;
+			buildPhases = (
+				A1B2C3D4E5F600000000005F /* Sources */,
+				A1B2C3D4E5F6000000000060 /* Frameworks */,
+				A1B2C3D4E5F6000000000061 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F6000000000046 /* LogicTests */,
+				A1B2C3D4E5F6000000000041 /* WatchShared */,
+				A1B2C3D4E5F6000000000042 /* WatchLogic */,
+				A1B2C3D4E5F6000000000043 /* PhoneLogic */,
+			);
+			name = LogicTests;
+			productName = LogicTests;
+			productReference = A1B2C3D4E5F600000000005B /* LogicTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -200,6 +361,9 @@
 				TargetAttributes = {
 					A1B2C3D4E5F6000000000036 = {
 						TestTargetID = A1B2C3D4E5F6000000000007;
+					};
+					A1B2C3D4E5F6000000000050 = {
+						TestTargetID = A1B2C3D4E5F6000000000048;
 					};
 				};
 			};
@@ -220,6 +384,9 @@
 				A1B2C3D4E5F6000000000007 /* VoiceNotes */,
 				A1B2C3D4E5F6000000000023 /* Band */,
 				A1B2C3D4E5F6000000000036 /* LockScreenTest */,
+				A1B2C3D4E5F6000000000048 /* Watch */,
+				A1B2C3D4E5F6000000000050 /* WatchTest */,
+				A1B2C3D4E5F600000000005A /* LogicTests */,
 			);
 		};
 /* End PBXProject section */
@@ -240,6 +407,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A1B2C3D4E5F6000000000034 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F600000000004F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000057 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000061 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -270,6 +458,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F600000000004D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000000000055 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F600000000005F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -282,6 +491,16 @@
 			isa = PBXTargetDependency;
 			target = A1B2C3D4E5F6000000000007 /* VoiceNotes */;
 			targetProxy = A1B2C3D4E5F6000000000030 /* PBXContainerItemProxy */;
+		};
+		A1B2C3D4E5F6000000000059 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1B2C3D4E5F6000000000048 /* Watch */;
+			targetProxy = A1B2C3D4E5F6000000000058 /* PBXContainerItemProxy */;
+		};
+		A1B2C3D4E5F6000000000065 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1B2C3D4E5F6000000000048 /* Watch */;
+			targetProxy = A1B2C3D4E5F6000000000064 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -419,6 +638,98 @@
 			};
 			name = Release;
 		};
+		A1B2C3D4E5F600000000004B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Watch-Info.plist";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.watch";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F600000000004C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Watch-Info.plist";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.watch";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		A1B2C3D4E5F6000000000053 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.watchtest";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = Watch;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F6000000000054 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.watchtest";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = Watch;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		A1B2C3D4E5F600000000005D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.logictests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F600000000005E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dannyboyy02-ux.voicenotes.logictests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -454,6 +765,33 @@
 			buildConfigurations = (
 				A1B2C3D4E5F6000000000039 /* Debug */,
 				A1B2C3D4E5F600000000003A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D4E5F600000000004A /* Build configuration list for PBXNativeTarget "Watch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F600000000004B /* Debug */,
+				A1B2C3D4E5F600000000004C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D4E5F6000000000052 /* Build configuration list for PBXNativeTarget "WatchTest" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F6000000000053 /* Debug */,
+				A1B2C3D4E5F6000000000054 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D4E5F600000000005C /* Build configuration list for PBXNativeTarget "LogicTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F600000000005D /* Debug */,
+				A1B2C3D4E5F600000000005E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

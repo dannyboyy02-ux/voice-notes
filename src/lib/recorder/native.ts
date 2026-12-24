@@ -30,7 +30,7 @@ export function hasNativeRecorder(): boolean {
   return typeof window !== "undefined" && !!handler();
 }
 
-async function ask<T>(what: string, more: Record<string, unknown> = {}): Promise<T> {
+export async function ask<T>(what: string, more: Record<string, unknown> = {}): Promise<T> {
   const answer = await handler()!.postMessage({ ask: what, ...more });
   return (typeof answer === "string" && what !== "read" ? JSON.parse(answer) : answer) as T;
 }
