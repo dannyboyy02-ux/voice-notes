@@ -67,16 +67,22 @@ jobs:
           cat steps.log
           echo "::notice title=buttons::$(grep shown steps.log | paste -sd '|' -)"
           sysctl -n hw.ncpu; uptime
-          # What iPhone did between the tap and the app hearing of it.
-          at=$(grep -m1 "press Pause" steps.log | cut -c1-8)
-          if [ -n "$at" ]; then
+          # What iPhone did between a tap and the app hearing of it: for every tap that took longer than 30 s.
+          python3 -I - <<'EOF' > /tmp/slow.txt
+          import re
+          pressed = None
+          for line in open("/tmp/pictures/steps.log"):
+              if m := re.match(r"(\S+) press (\w+)", line): pressed = m.groups()
+              elif (m := re.match(r"\S+ \w+ (?:not )?shown after ([\d.]+) s", line)) and pressed and float(m[1]) > 30: print(*pressed, int(float(m[1])) + 25)
+          EOF
+          while read -r at name long; do
             day=$(date -u +%F)
-            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+16S -f %T "$at" +%T)" \
-              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"} AND subsystem != "com.apple.dt.xctest"' > /tmp/system.log || true
-            wc -l /tmp/system.log
-            grep -E "Starting to run action|Failed to execute|voicenotes. Completed indexing" /tmp/system.log | cut -c1-600
-            grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
-          fi
+            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+"$long"S -f %T "$at" +%T)" \
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd","BackgroundShortcutRunner"} AND subsystem != "com.apple.dt.xctest"' > "/tmp/pictures/slow $name $at.log" < /dev/null || true
+            echo "SLOW $name $at"; wc -l "/tmp/pictures/slow $name $at.log"
+            grep -E "Received action|Starting to run action|Finished running|Failed to execute|voicenotes. Completed indexing|timed out|[Tt]imeout" "/tmp/pictures/slow $name $at.log" | cut -c1-420 | head -60
+            grep -E "${name}Recording|$name.*[Tt]ouch|BackgroundShortcutRunner|voicenotes.*(assertion|suspend|resum)" "/tmp/pictures/slow $name $at.log" | cut -c1-330 | head -160
+          done < /tmp/slow.txt
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
         if: always()
