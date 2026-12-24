@@ -450,6 +450,79 @@ test("a recording the iPhone app finished while this page was away is collected 
   await expect(page.getByTestId("rec-error")).toContainText("not allowed");
 });
 
+/** Stands in for the iPhone app's part that looks after watch recordings. Null: an iPhone app from before that. */
+async function watchApp(page: Page, status: object | null) {
+  await page.addInitScript((first) => {
+    const kept = sessionStorage.getItem("watch");
+    const app = { asked: [] as object[], status: kept ? JSON.parse(kept) : first, next: null as object | null };
+    const postMessage = async (m: { ask: string }) => {
+      if (m.ask === "status") return JSON.stringify({ phase: "idle", held: false, activeMs: 0, startedAt: 0, bytes: 0 });
+      if (m.ask === "finished") return "[]";
+      if (!m.ask.startsWith("watch") || !app.status) throw new Error("Not available.");
+      if (m.ask !== "watchStatus") app.asked.push(m);
+      if (m.ask === "watchForget") { app.next = { connected: false, needsSignIn: false, waiting: [] }; sessionStorage.setItem("forgot", "1"); }
+      if (m.ask !== "watchStatus" && app.next) { app.status = app.next; sessionStorage.setItem("watch", JSON.stringify(app.status)); }
+      return m.ask === "watchForget" ? true : JSON.stringify(app.status);
+    };
+    Object.assign(window, { webkit: { messageHandlers: { recorder: { postMessage } } }, watch: app });
+  }, status);
+}
+type WatchWindow = { watch: { asked: object[]; status: object; next: object | null } };
+
+test("Settings connects the Apple Watch, shows what is on its way and why it stands still, and signs it out", async ({ page }) => {
+  await mockBackend(page);
+  await homeScreenApp(page, true);
+  await watchApp(page, { connected: false, needsSignIn: false, waiting: [] });
+  await signIn(page);
+  await page.goto("/settings");
+  await expect(page.getByTestId("watch-connect")).toHaveText("Connect");
+  // The box was closed without connecting, then used.
+  await page.getByTestId("watch-connect").click();
+  await expect(page.getByTestId("watch-connect")).toBeEnabled();
+  const startedAt = Date.now();
+  await page.evaluate((startedAt) => { (window as unknown as WatchWindow).watch.next = { connected: true, needsSignIn: false, email: "me@example.com", waiting: [
+    { id: "a", startedAt, state: "uploading" }, { id: "b", startedAt: startedAt - 86_400_000, state: "waiting", problem: "No connection" }] }; }, startedAt);
+  await page.getByTestId("watch-connect").click();
+  await expect(page.getByTestId("watch-state")).toHaveText("Connected");
+  expect(await page.evaluate(() => (window as unknown as WatchWindow).watch.asked)).toEqual([1, 2].map(() => ({ ask: "watchConnect", email: "me@example.com" })));
+  await expect(page.getByTestId("watch-waiting")).toHaveText("2");
+  await expect(page.getByTestId("watch-recording").nth(0)).toContainText(/^Today .*Uploading$/);
+  await expect(page.getByTestId("watch-recording").nth(1)).toContainText(/^Yesterday .*Waiting$/);
+  await page.getByTestId("watch").screenshot({ path: "test-results/watch-connected.png" });
+  await page.evaluate(() => { (window as unknown as WatchWindow).watch.next = { connected: true, needsSignIn: false, waiting: [] }; });
+  await page.getByTestId("watch-problem").getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByTestId("watch-recording")).toHaveCount(0);
+
+  await page.evaluate(() => { (window as unknown as WatchWindow).watch.status = { connected: false, needsSignIn: true, waiting: [] }; document.dispatchEvent(new Event("visibilitychange")); });
+  await expect(page.getByTestId("watch-connect")).toHaveText("Sign in again");
+
+  await page.getByRole("button", { name: "Sign Out" }).click();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("forgot"))).toBe("1");
+});
+
+test("an iPhone app from before the watch, and a browser, show nothing about it", async ({ page }) => {
+  await mockBackend(page);
+  await homeScreenApp(page, true);
+  await watchApp(page, null);
+  await signIn(page);
+  await page.goto("/settings");
+  await expect(page.getByTestId("account-email")).toContainText("me@example.com");
+  await expect(page.getByTestId("watch")).toHaveCount(0);
+});
+
+test("a refused sign-in check signs out this page only, so the iPhone app can go on sending", async ({ page }) => {
+  await mockBackend(page);
+  await signIn(page);
+  await expect(page.getByTestId("record-button")).toBeVisible();
+  const ended: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/auth/v1/logout")) ended.push(new URL(r.url()).searchParams.get("scope") ?? "global"); });
+  await page.route("**/api/sync", (route) => route.fulfill({ status: 401, json: { error: "not_signed_in" } }));
+  await page.reload();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  expect(ended).toEqual(["local"]);
+});
+
 test("the Home Screen app on an iPhone hands recording to Safari, and can record in place if Safari does not open", async ({ page }) => {
   await mockBackend(page);
   await homeScreenApp(page);

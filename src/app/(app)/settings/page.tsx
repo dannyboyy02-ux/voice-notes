@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import AppleWatch from "@/components/AppleWatch";
 import { useApp } from "@/components/AppShell";
 import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
 import Voices from "@/components/Voices";
 import { disablePush, enablePush, type PushState } from "@/lib/client/push";
+import { forgetWatch } from "@/lib/client/watch";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
 import { duration } from "@/lib/format";
 import type { ModelMode } from "@/lib/models";
@@ -116,6 +118,7 @@ export default function SettingsPage() {
           <Link className="line" href="/about#voices"><WaveIcon /><span>Recognize voices</span><span className="value" data-testid="voices-state">{voiceRecognition ? "On" : "Off"}<ChevronIcon /></span></Link>
         </div>
       </section>
+      <AppleWatch />
       <Voices />
 
       <section className="section">
@@ -150,7 +153,7 @@ export default function SettingsPage() {
         <Link className="line" href="/trash" data-testid="trash-link"><TrashIcon /><span>Trash</span><span className="value">{inTrash || ""}<ChevronIcon /></span></Link>
         <Link className="line" href="/about" data-testid="about-link"><InfoIcon /><span>About</span><span className="value"><ChevronIcon /></span></Link>
       </section>
-      <button className="btn secondary" onClick={async () => { await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
+      <button className="btn secondary" onClick={async () => { await forgetWatch(); await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
     </>
   );
 }

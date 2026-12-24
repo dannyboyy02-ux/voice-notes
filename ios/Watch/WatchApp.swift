@@ -37,7 +37,7 @@ final class WatchModel {
         self.store = store
         let microphone = WatchMicrophone()
         recorder = WatchRecorder(store: store, mic: microphone, quietLimit: quietLimit) {
-            (try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage).flatMap(\.self).map(Int.init) ?? .max
+            (try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? .max
         }
         link = PhoneLink(store: store)
         microphone.interrupted = { [weak recorder] in recorder?.interrupted() }

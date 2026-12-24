@@ -14,7 +14,7 @@ protocol Microphone: AnyObject {
     /// Closes the file.
     func stop()
     /// Lets other apps have the sound back, and lets the watch put this app to sleep.
-    func release()
+    func letGo()
 }
 
 /// Records on the watch. Every pause closes a file, and every resume starts the next, so what was said is safe.
@@ -113,7 +113,7 @@ final class WatchRecorder {
         }
         // The microphone's session is what keeps the app awake, so it is let go only after this.
         await send()
-        if live == nil { mic.release() }
+        if live == nil { mic.letGo() }
     }
 
     /// Called twice a second while recording.
@@ -178,7 +178,7 @@ final class WatchRecorder {
         live?.paused = true
         if let live { try? store.save(live) }
         phase = .paused(byWatch: byWatch)
-        mic.release()
+        mic.letGo()
         if byWatch { tap() }
     }
 

@@ -54,7 +54,7 @@ final class WatchMicrophone: NSObject, Microphone {
         recorder = nil
     }
 
-    func release() { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
+    func letGo() { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
 
     @objc nonisolated private func sessionInterrupted(_ note: Notification) {
         guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began else { return }

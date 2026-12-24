@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { checkPush, type PushState } from "@/lib/client/push";
 import { api, getConfig, getSupabase } from "@/lib/client/supabase";
+import { forgetWatch } from "@/lib/client/watch";
 import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
 import TabBar, { DockSlot } from "./TabBar";
@@ -125,7 +126,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       ]);
       if (!live) return;
       if (sync?.status === 401) {
-        await client.auth.signOut();
+        // Only this page: ending every session would also cut off the iPhone app, which sends watch recordings by itself.
+        await client.auth.signOut({ scope: "local" });
         return setGate({ kind: "login" });
       }
       if (sync?.status === 403) {
@@ -200,7 +202,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </p>
           <pre className="log" data-testid="user-id">{gate.userId}</pre>
           <button className="btn secondary" onClick={() => navigator.clipboard.writeText(gate.userId)}>Copy id</button>
-          <button className="btn secondary" onClick={async () => { await db.auth.signOut(); setAttempt((n) => n + 1); }}>Sign out</button>
+          <button className="btn secondary" onClick={async () => { await forgetWatch(); await db.auth.signOut(); setAttempt((n) => n + 1); }}>Sign out</button>
         </div>
       </main>
     );

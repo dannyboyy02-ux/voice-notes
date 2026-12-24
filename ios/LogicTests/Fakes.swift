@@ -30,7 +30,7 @@ final class FakeMicrophone: Microphone {
         time += seconds
     }
     func stop() { try? file?.close(); file = nil }
-    func release() { released = true }
+    func letGo() { released = true }
 }
 
 final class FakeChannel: PhoneChannel, @unchecked Sendable {
