@@ -6,6 +6,8 @@ import XCTest
 final class WatchTest: XCTestCase {
     private let app = XCUIApplication()
 
+    override func setUp() async throws { continueAfterFailure = false }
+
     private func open(_ state: String...) {
         app.launchArguments = state
         app.launch()

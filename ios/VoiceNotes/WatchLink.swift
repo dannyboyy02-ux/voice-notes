@@ -24,10 +24,12 @@ final class WatchLink {
     func wake() {
         guard WCSession.isSupported() else { return }
         let events = wires.events
+        wires.open()
         Task {
+            // An answer given before the channel is open is lost. It opens within moments, or not at all.
+            for _ in 0..<50 where WCSession.default.activationState != .activated { try? await Task.sleep(for: .milliseconds(100)) }
             for await event in events { await handle(event) }
         }
-        wires.open()
         uploads.wake()
         look()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in

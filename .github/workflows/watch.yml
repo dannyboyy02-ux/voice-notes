@@ -32,6 +32,9 @@ jobs:
           set -o pipefail
           xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test -project $PROJECT -scheme VoiceNotes -only-testing:LockScreenTest/ConnectTest -destination "id=$DEVICE" -derivedDataPath /tmp/phone 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" | sort -u
+      - name: What it looked like
+        if: always()
+        run: bash ios/pictures.sh /tmp/pictures 900
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: iphone-pictures, path: /tmp/pictures, if-no-files-found: ignore, retention-days: 7 }
@@ -50,9 +53,15 @@ jobs:
           set -o pipefail
           DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; p=[('SE' in x['name'] and '40mm' in x['name'], k, x['udid'], x['name']) for k in d if 'watchOS' in k for x in d[k]]; print(max(p), file=sys.stderr); print(max(p)[2])")
           xcrun simctl bootstatus "$DEVICE" -b
-          xcodebuild test -project $PROJECT -scheme Watch -destination "id=$DEVICE" -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' > /tmp/watch.log 2>&1 && ok=1 || ok=0
-          grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" /tmp/watch.log | sort -u | cut -c1-600
-          [ $ok = 1 ] || { tail -60 /tmp/watch.log | cut -c1-400; exit 1; }
+          xcodebuild build-for-testing -project $PROJECT -scheme Watch -destination "id=$DEVICE" -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "ios/.*(error|warning):|BUILD" | sort -u
+          xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-watchsimulator/Watch.app
+          xcrun simctl privacy "$DEVICE" grant microphone com.dannyboyy02-ux.voicenotes.watch || true
+          xcodebuild test-without-building -project $PROJECT -scheme Watch -destination "id=$DEVICE" -derivedDataPath /tmp/sim > /tmp/watch.log 2>&1 && ok=1 || ok=0
+          grep -E "error:|Test Case|Executed|TEST|label: '" /tmp/watch.log | cut -c1-300 | head -120
+          [ $ok = 1 ]
+      - name: What it looked like
+        if: always()
+        run: bash ios/pictures.sh /tmp/watch-pictures 400
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: watch-pictures, path: /tmp/watch-pictures, if-no-files-found: ignore, retention-days: 7 }
