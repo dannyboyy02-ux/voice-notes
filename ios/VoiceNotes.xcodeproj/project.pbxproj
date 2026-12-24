@@ -98,6 +98,7 @@
 		A1B2C3D4E5F600000000005B /* LogicTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LogicTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F6000000000066 /* WatchFace.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WatchFace.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F6000000000073 /* WatchFace-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "WatchFace-Info.plist"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000074 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -228,6 +229,7 @@
 				A1B2C3D4E5F6000000000025 /* Band-Info.plist */,
 				A1B2C3D4E5F6000000000047 /* Watch-Info.plist */,
 				A1B2C3D4E5F6000000000073 /* WatchFace-Info.plist */,
+				A1B2C3D4E5F6000000000074 /* Signing.xcconfig */,
 				A1B2C3D4E5F6000000000002 /* Info.plist */,
 				A1B2C3D4E5F6000000000006 /* Products */,
 			);
@@ -586,6 +588,7 @@
 /* Begin XCBuildConfiguration section */
 		A1B2C3D4E5F600000000000D /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1B2C3D4E5F6000000000074 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -605,6 +608,7 @@
 		};
 		A1B2C3D4E5F600000000000E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1B2C3D4E5F6000000000074 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;

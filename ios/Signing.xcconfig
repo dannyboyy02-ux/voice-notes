@@ -1,0 +1,3 @@
+// The signing team stays out of this public repository. On the Mac that builds for a real iPhone, put it in
+// Team.xcconfig beside this file (git ignores that one): DEVELOPMENT_TEAM = <team id>
+#include? "Team.xcconfig"

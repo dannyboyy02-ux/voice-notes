@@ -83,7 +83,7 @@ An Open decision blocks the step it names. An Assumed default may be built, and 
 - LogicTests has no host app. Hosting it in the iPhone app would start that app in CI with its SELFTEST flag, which records by itself and writes to the log selftest.sh checks. So all logic worth testing (store, chunk plan, inbox state, join, token refresh, upload decisions) lives in ios/WatchShared behind small protocols. ios/Watch and ios/VoiceNotes hold only thin wrappers around Apple's calls.
 - Move SilenceWatch.swift from ios/VoiceNotes to ios/WatchShared. Give it the sound threshold and the clock as parameters whose defaults keep today's behavior. Give that folder to the VoiceNotes, Watch and LogicTests targets. Do not use ios/Shared: it uses ActivityKit, which a watch app cannot build.
 - In ios.yml, replace -sdk with -destination (the phone build needs generic/platform=iOS added). Check that the xcode-27 machine has the watchOS platform. The present -sdk iphonesimulator and -sdk iphoneos flags appear to force the iPhone SDK onto every target, which would break the watch target. Confirm in the first CI run.
-- The project stores no signing team. In Xcode, the owner chooses their Personal Team for VoiceNotes, Band and Watch.
+- The project stores no signing team. It reads the owner's from `ios/Team.xcconfig`, which git ignores.
 - Before changing anything, record how the iPhone workflow does on unchanged main, so an old failure is not mistaken for a new one.
 
 **Done when:** The Voice Notes icon is on your watch, opens, and shows Ready. The iPhone app still opens and records as before.
