@@ -1,4 +1,4 @@
-import UIKit
+import SwiftUI
 import WebKit
 
 /// Lets the web app start and steer the recorder, and collect what it recorded. Only the app's own site may use it.
@@ -33,11 +33,32 @@ final class RecorderBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "taken":
                 if let id = body["id"] as? String { RecordingStore.remove(id) }
                 return (true, nil)
+            case "watchStatus": return (try json(await WatchLink.shared.status()), nil)
+            case "watchConnect":
+                await askForPassword(body["email"] as? String ?? "")
+                return (try json(await WatchLink.shared.status()), nil)
+            case "watchRetry":
+                WatchLink.shared.look()
+                return (try json(await WatchLink.shared.status()), nil)
+            case "watchForget":
+                try await WatchLink.shared.forget()
+                return (true, nil)
             default: return (nil, "Not available.")
             }
             return (try json(recorder.status), nil)
         } catch {
             return (nil, error.localizedDescription)
+        }
+    }
+
+    /// Returns once the box is closed, connected or not.
+    private func askForPassword(_ email: String) async {
+        guard let screen = web?.window?.rootViewController, screen.presentedViewController == nil else { return }
+        await withCheckedContinuation { closed in
+            let box = UIHostingController(rootView: ConnectWatch(email: email, connect: WatchLink.shared.connect) { [weak screen] in
+                screen?.dismiss(animated: true) { closed.resume() }
+            })
+            screen.present(box, animated: true)
         }
     }
 

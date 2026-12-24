@@ -17,11 +17,11 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
-          xcodebuild build-for-testing -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
+          xcodebuild build-for-testing -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=self-test build::$l"; done
       - name: Build for a phone, unsigned
         run: |
           set -o pipefail
-          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Release -sdk iphoneos -derivedDataPath /tmp/phone CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=phone build::$l"; done
+          xcodebuild -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/phone CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD" | sort -u | while read -r l; do echo "::notice title=phone build::$l"; done
       - name: Start a simulated iPhone
         timeout-minutes: 15
         run: |
@@ -35,7 +35,7 @@ jobs:
           mkdir -p /tmp/pictures
           xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
           xcrun simctl privacy "$DEVICE" grant microphone com.dannyboyy02-ux.voicenotes
-          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -only-testing:LockScreenTest/LockScreenTest -destination "id=$DEVICE" -derivedDataPath /tmp/sim 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
       - name: Did it record the whole time?
         if: always()
         timeout-minutes: 3

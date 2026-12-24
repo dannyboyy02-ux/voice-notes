@@ -1,0 +1,58 @@
+name: Apple Watch app
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/watch.yml"]
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  PROJECT: ios/VoiceNotes.xcodeproj
+jobs:
+  logic:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a simulated iPhone
+        run: |
+          xcodebuild -version
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+      - name: Handing over, sending and joining
+        run: |
+          set -o pipefail
+          xcodebuild test -project $PROJECT -scheme LogicTests -destination "id=$DEVICE" -derivedDataPath /tmp/logic 2>&1 | grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" | sort -u
+      - name: Signing in, on the iPhone
+        if: always()
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project $PROJECT -scheme VoiceNotes -only-testing:LockScreenTest/ConnectTest -destination "id=$DEVICE" -derivedDataPath /tmp/phone 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" | sort -u
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-pictures, path: /tmp/pictures, if-no-files-found: ignore, retention-days: 7 }
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for a watch, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build -project $PROJECT -scheme Watch -configuration Release -destination 'generic/platform=watchOS' -derivedDataPath /tmp/device CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning:|BUILD" | sort -u
+      - name: Use it in a simulated watch
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; p=[('SE' in x['name'] and '40mm' in x['name'], k, x['udid'], x['name']) for k in d if 'watchOS' in k for x in d[k]]; print(max(p), file=sys.stderr); print(max(p)[2])")
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -project $PROJECT -scheme Watch -destination "id=$DEVICE" -derivedDataPath /tmp/sim 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' > /tmp/watch.log 2>&1 && ok=1 || ok=0
+          grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" /tmp/watch.log | sort -u | cut -c1-600
+          [ $ok = 1 ] || { tail -60 /tmp/watch.log | cut -c1-400; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: watch-pictures, path: /tmp/watch-pictures, if-no-files-found: ignore, retention-days: 7 }
