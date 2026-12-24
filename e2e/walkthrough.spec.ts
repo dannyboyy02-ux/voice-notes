@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import type { Ask, Heard, Person, VoicesRequest } from "../src/lib/voice-types";
 import { mergeItems, planMerge, type MergeItem, type MergeSource } from "../src/lib/merge";
 
 /**
@@ -48,7 +49,8 @@ function seed() {
   return { recordings, items, utterances, folders: [] as Row[], settings: { model_mode: "auto", apple_reminders: true } as Row, searches: [] as Row[], oldSearch: false, offline: false, dropped: {} as Record<string, number>, zeusAsked: [] as Row[], actions: [] as Row[],
     zeusReply: "Two things are outstanding.\n\n1. Email Sam the property survey.\n2. Call the county about the permit, due tomorrow morning.\n\n✓ Added reminder: Call Sam (Fri 13 Nov, 3:00 PM)\n",
     itemPatches: [] as Row[],
-    voices: [] as Row[],
+    // Voices: what the app asked for, what is there, and whether a change fails.
+    voices: [] as VoicesRequest[], asks: [] as Ask[], people: [] as Person[], voicesDown: false,
     // Plays a database set up before completion times existed: no done_at column.
     noDoneAt: false };
 }
@@ -61,7 +63,31 @@ async function mockBackend(page: Page) {
   await page.route("**/api/config", (r) => json(r, { supabaseUrl: SUPABASE, supabaseAnonKey: "anon-key", vapidPublicKey: null, missing: [] }));
   await page.route("**/api/sync", (r) => json(r, { ok: true, userId: USER_ID, missing: [], databaseReady: true }));
   await page.route("**/api/kick", (r) => json(r, { accepted: true }, 202));
-  await page.route("**/api/voices", (r) => { db.voices.push(r.request().postDataJSON() as Row); return json(r, { ok: true, enrolled: 0 }); });
+  await page.route("**/api/voices", (r) => {
+    if (db.offline) return r.abort("connectionfailed");
+    const asked = r.request().postDataJSON() as VoicesRequest;
+    db.voices.push(asked);
+    if (asked.do === "who") {
+      const here = asked.recordingId;
+      return json(r, here ? { asks: db.asks.filter((a) => a.name).map((a) => ({ ...a, voices: a.voices.filter((v) => v.recordingId === here) })).filter((a) => a.voices.length), people: [] } : { asks: db.asks, people: db.people });
+    }
+    if (db.voicesDown) return json(r, { error: "server" }, 500);
+    const settle = (ids: string[]) => { db.asks = db.asks.map((a) => ({ ...a, voices: a.voices.filter((v) => !ids.includes(v.id)) })).filter((a) => a.voices.length); };
+    if (asked.do === "name") {
+      const heard = db.asks.flatMap((a) => a.voices).filter((v) => asked.voices.includes(v.id));
+      for (const v of heard) db.recordings = db.recordings.map((x) => (x.id === v.recordingId ? { ...x, speaker_names: { ...(x.speaker_names as Row | null), [v.speaker]: asked.name } } : x));
+      const before = db.people.find((p) => p.name === asked.name)?.conversations ?? 0;
+      db.people = [...db.people.filter((p) => p.name !== asked.name), { name: asked.name, conversations: before + heard.length }];
+      // Those left out are still nobody.
+      const left = db.asks.flatMap((a) => a.voices).filter((v) => asked.not?.includes(v.id));
+      settle([...asked.voices, ...(asked.not ?? [])]);
+      db.asks.push(...left.map((v) => ({ name: null, voices: [v] })));
+    }
+    if (asked.do === "no") settle(asked.voices);
+    if (asked.do === "rename") db.people = db.people.map((p) => (p.name === asked.from ? { ...p, name: asked.to } : p));
+    if (asked.do === "forget") db.people = db.people.filter((p) => p.name !== asked.name);
+    return json(r, { ok: true });
+  });
   await page.route("**/api/recordings/*/action", (r) => {
     db.actions.push({ id: new URL(r.request().url()).pathname.split("/")[3], ...(r.request().postDataJSON() as Row) });
     return json(r, { ok: true });
@@ -173,6 +199,7 @@ async function mockBackend(page: Page) {
       if (after) rows = rows.filter((x) => x.due_at && String(x.due_at) > after);
       return send(rows);
     }
+    if (url.pathname === "/rest/v1/voices") return send(db.people.map((p) => ({ name: p.name })));
     if (url.pathname === "/rest/v1/utterances") return send(db.utterances.filter((u) => u.recording_id === eq("recording_id")));
     if (url.pathname === "/rest/v1/settings") {
       if (req.method() === "POST") { db.settings = { ...db.settings, ...(req.postDataJSON() as Row) }; return json(route, [], 201); }
@@ -262,7 +289,8 @@ test("walk through every screen with realistic data", async ({ page }) => {
   await expect(page.getByTestId("line").first()).toContainText("Dan");
   await expect(page.getByText("Speaker B")).toHaveCount(0);
   expect(db.recordings.find((r) => r.id === REC.dock)!.speaker_names).toEqual({ A: "Dan", B: "Sam" });
-  await expect.poll(() => db.voices.at(-1)).toEqual({ recordingId: REC.dock, names: { A: "Dan", B: "Sam" } });
+  // The names are read from the conversation, so nothing else is sent.
+  expect(db.voices.filter((v) => v.do !== "who")).toEqual([]);
   await shot(page, "05d-named");
 
   // The title: tap to rename.
@@ -914,9 +942,8 @@ test("two conversations merge into one, with the join shown, speakers matched an
   await expect(page.getByTestId("trashed-merged")).toHaveCount(2);
 });
 
-test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
-  await mockBackend(page);
-  // A minute of real (silent) audio, so playback actually runs.
+/** A minute of real (silent) audio behind every signed link, so playback actually runs. */
+async function silentAudio(page: Page) {
   const rate = 8000, n = rate * 60, wav = Buffer.alloc(44 + n, 128);
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + n, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
   wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(n, 40);
@@ -925,6 +952,11 @@ test("the lock screen's player controls drive the app's player, and a recording 
     const from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : wav.length - 1;
     return route.fulfill({ status: m ? 206 : 200, body: wav.subarray(from, to + 1), headers: { "content-type": "audio/wav", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${from}-${to}/${wav.length}` } : {}) } });
   });
+}
+
+test("the lock screen's player controls drive the app's player, and a recording takes over from playback", async ({ page }) => {
+  await mockBackend(page);
+  await silentAudio(page);
   // Stands in for the lock screen: keeps the buttons the app hands to the phone, so the test can press them.
   await page.addInitScript(() => {
     const buttons: Record<string, ((d: object) => void) | null> = {};
@@ -1052,6 +1084,11 @@ for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one
   db.recordings[0].duration_ms = 52_500_000;
   db.folders.push({ id: "cccccccc-0000-4000-8000-000000000001", user_id: USER_ID, name: "Ohio inbound and storage trailers", created_at: new Date().toISOString() });
   db.recordings.find((r) => r.id === REC.dock)!.folder_id = "cccccccc-0000-4000-8000-000000000001";
+  db.people = [{ name: "Christopher Montgomery-Fitzgerald", conversations: 128 }];
+  db.asks = [
+    { name: "Christopher Montgomery-Fitzgerald", voices: [heard(1, REC.dock, "B")] },
+    { name: null, voices: [heard(2, REC.budget, "B", { title: "2027 Budget Review: Equipment and Fuel for Every Yard" }), heard(3, REC.failed, "A")] },
+  ];
   await page.addInitScript((px) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), size);
   await page.setViewportSize({ width, height: 844 });
   /** What spilled onto a second line, and, among the app's own words, what was cut short. */
@@ -1083,11 +1120,21 @@ for (const [width, size] of [[390, 17], [375, 19]]) test(`every row keeps to one
   await page.getByTestId("about-link").click();
   await expect(page.getByTestId("cost")).toContainText("$");
   expect(await faults(true)).toEqual([]);
-  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], [`/notes/${REC.dock}`, "note-summary"]]) {
+  for (const [path, ready] of [["/notes", "note"], ["/todos", "item"], ["/folders", "folder"], ["/people", "ask"], [`/notes/${REC.dock}`, "who"]]) {
     await page.goto(path);
     await expect(page.getByTestId(ready).first()).toBeVisible();
     expect(await faults(false)).toEqual([]);
   }
+  await page.goto("/people");
+  await page.getByTestId("ask").first().getByRole("button", { name: /^2027|^Christopher|^Unnamed/ }).click();
+  await expect(page.getByTestId("ask-sheet")).toBeVisible();
+  expect(await faults(false)).toEqual([]);
+});
+
+/** One speaker of one conversation, as the server tells it: with a second of audio unless it says otherwise. */
+const heard = (n: number, recordingId: string, speaker: string, o: Partial<Heard> = {}): Heard => ({
+  id: `eeeeeeee-0000-4000-8000-00000000000${n}`, recordingId, speaker, title: "Call with Sam about the dock", startedAt: hours(-50),
+  clip: { url: `${SUPABASE}/storage/v1/object/sign/audio/x?token=${n}`, from_ms: 2_000, to_ms: 3_000 }, quote: "Great. Then I can start the 16th.", ...o,
 });
 
 async function signInAt(page: Page, path: string) {
@@ -1217,6 +1264,10 @@ test("without a connection no screen claims to be empty, and each has a way to t
   await page.goto("/settings");
   await expect(page.getByTestId("theme")).toBeVisible();
   db.offline = true;
+  await page.getByTestId("people-link").click();
+  await expect(page.getByTestId("load-problem")).toContainText("People", { timeout: 20_000 });
+  await expect(page.getByTestId("no-people")).toHaveCount(0);
+  await page.getByTestId("back").click();
   await page.getByTestId("trash-link").click();
   await expect(page.getByTestId("load-problem")).toContainText("Trash", { timeout: 20_000 });
   await expect(page.getByText("Empty")).toHaveCount(0);
@@ -1254,4 +1305,218 @@ test("tapping the tab you are on goes back to the top, and small words are easy 
   // The wording and the conversation it came from sit one above the other: each has its own full share of the row.
   const heights = await page.locator(".item-text, .source").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(32);
+});
+
+test("People names a voice across conversations, with a wrong match left out", async ({ page }) => {
+  const db = await mockBackend(page);
+  await silentAudio(page);
+  db.people = [{ name: "Dan", conversations: 4 }];
+  db.asks = [
+    { name: null, voices: [heard(1, REC.failed, "A", { title: null, clip: null })] },
+    { name: "Sam", voices: [heard(2, REC.dock, "B"), heard(3, REC.budget, "C", { title: "2027 Budget Review", quote: "Fuel moved most." })] },
+    // Enough others that the list is cut short.
+    ...[4, 5, 6, 7, 8, 9, 0].map((n) => ({ name: null, voices: [heard(n, REC.dock, "A")] })),
+  ];
+  await signInAt(page, "/settings");
+  await expect(page.getByTestId("people-link")).toHaveText("People");
+  await page.getByTestId("people-link").click();
+
+  // The voice heard in the most conversations comes first, and a long list stays short until asked.
+  const asks = page.getByTestId("ask");
+  await expect(asks).toHaveCount(8);
+  await expect(asks.first()).toContainText("Sam?");
+  await expect(asks.first()).toContainText("2 conversations");
+  await expect(asks.nth(1)).toContainText("Unnamed");
+  await expect(asks.nth(1)).toContainText("Untitled recording");
+  await expect(asks.nth(1).getByTestId("clip")).toBeDisabled(); // its audio is no longer kept
+  await page.getByTestId("all-asks").click();
+  await expect(asks).toHaveCount(9);
+  await expect(page.getByTestId("all-asks")).toHaveCount(0);
+  await expect(page.getByTestId("person")).toHaveText("Dan4 conversations");
+  await shot(page, "22-people");
+
+  // A few seconds of a voice: it stops by itself, and one takes over from another.
+  const play = asks.first().getByTestId("clip"), other = asks.nth(2).getByTestId("clip");
+  await play.click();
+  await expect(play).toHaveAttribute("aria-label", /^Stop/);
+  await expect(play).toHaveAttribute("aria-label", /^Play/, { timeout: 10_000 });
+  await play.click();
+  await other.click();
+  await expect(other).toHaveAttribute("aria-label", /^Stop/);
+  await expect(play).toHaveAttribute("aria-label", /^Play/);
+  await other.click();
+  await expect(other).toHaveAttribute("aria-label", /^Play/);
+
+  // The way out changes nothing.
+  const sheet = page.getByTestId("ask-sheet");
+  await asks.first().getByText("Sam?").click();
+  await expect(sheet.getByLabel("Name", { exact: true })).toHaveValue("Sam");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet).toHaveCount(0);
+  await asks.first().getByText("Sam?").click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await asks.first().getByText("Sam?").click();
+  await expect(sheet.getByTestId("heard")).toHaveCount(2);
+  await expect(sheet.getByTestId("heard").nth(1)).toContainText("Fuel moved most.");
+  await shot(page, "23-who-is-this");
+  // Nothing to save without a name, or with everything left out.
+  const save = page.getByTestId("people-save");
+  await sheet.getByLabel("Name", { exact: true }).fill(" ");
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel("Name", { exact: true }).fill("Sam Reed");
+  await sheet.getByLabel("Same person in 2027 Budget Review").uncheck();
+  await sheet.getByLabel("Same person in Call with Sam about the dock").uncheck();
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel("Same person in Call with Sam about the dock").check();
+
+  // A failure is told where it happened, and what was typed stays.
+  db.voicesDown = true;
+  await save.click();
+  await expect(sheet.getByRole("alert")).toContainText("Could not save");
+  await expect(sheet.getByLabel("Name", { exact: true })).toHaveValue("Sam Reed");
+  db.voicesDown = false;
+  await save.click();
+  await expect(sheet).toHaveCount(0);
+  expect(db.voices.filter((v) => v.do === "name").at(-1)).toEqual({ do: "name", name: "Sam Reed", voices: [heard(2, "", "").id], not: [heard(3, "", "").id] });
+  await expect(page.getByTestId("person").filter({ hasText: "Sam Reed" })).toContainText("1 conversation");
+  await expect(page.getByText("Sam?")).toHaveCount(0);
+  expect(db.recordings.find((r) => r.id === REC.dock)!.speaker_names).toEqual({ B: "Sam Reed" });
+  expect(db.recordings.find((r) => r.id === REC.budget)!.speaker_names).toBeUndefined();
+});
+
+test("People: a voice is not asked about again, a person is renamed, and a voice is forgotten", async ({ page }) => {
+  const db = await mockBackend(page);
+  db.people = [{ name: "Dan", conversations: 4 }, { name: "Sam", conversations: 0 }];
+  db.asks = [{ name: null, voices: [heard(1, REC.dock, "B")] }];
+  await signInAt(page, "/people");
+  await page.getByTestId("ask").getByText("Unnamed").click();
+  // Heard in one conversation only, so there is nothing to leave out.
+  await expect(page.getByTestId("ask-sheet").getByRole("checkbox")).toHaveCount(0);
+  await page.getByTestId("never-ask").click();
+  await expect(page.getByTestId("ask-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("asks")).toHaveCount(0);
+  expect(db.voices).toContainEqual({ do: "no", voices: [heard(1, "", "").id], name: null });
+
+  const sheet = page.getByTestId("person-sheet"), person = page.getByTestId("person");
+  await expect(person.filter({ hasText: "Sam" })).toHaveText("Sam"); // every conversation they were in is deleted
+  await person.filter({ hasText: "Sam" }).click();
+  await expect(page.getByTestId("people-save")).toBeDisabled();
+  await shot(page, "24-person");
+  await sheet.getByLabel("Name", { exact: true }).fill("Sam Reed");
+  await page.getByTestId("people-save").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(person.filter({ hasText: "Sam Reed" })).toHaveCount(1);
+  expect(db.voices).toContainEqual({ do: "rename", from: "Sam", to: "Sam Reed" });
+
+  // Taking a name someone else has makes them one person, so it is asked first.
+  await person.filter({ hasText: "Sam Reed" }).click();
+  await sheet.getByLabel("Name", { exact: true }).fill("dan");
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByTestId("people-save").click();
+  await expect(sheet).toBeVisible();
+  expect(db.voices.filter((v) => v.do === "rename")).toHaveLength(1);
+
+  // So is forgetting.
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByTestId("forget-voice").click();
+  await expect(sheet).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("forget-voice").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(person).toHaveText("Dan4 conversations");
+  expect(db.voices).toContainEqual({ do: "forget", name: "Sam Reed" });
+  await person.click();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("forget-voice").click();
+  await expect(page.getByTestId("no-people")).toBeVisible();
+  await page.getByTestId("back").click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByTestId("people-link")).toHaveText("People");
+});
+
+test("a conversation asks who is speaking, one question at a time, and names nobody without a yes", async ({ page }) => {
+  const db = await mockBackend(page);
+  await silentAudio(page);
+  db.asks = [
+    { name: "Dan", voices: [heard(1, REC.dock, "A", { clip: null, quote: "I'll send you the survey tonight." })] },
+    { name: "Sam", voices: [heard(2, REC.dock, "B"), heard(3, REC.budget, "C")] },
+    { name: null, voices: [heard(4, REC.dock, "B")] },
+  ];
+  await signInAt(page, `/notes/${REC.dock}`);
+  const who = page.getByTestId("who");
+  await expect(who).toContainText("Is Speaker A Dan?");
+  await expect(who).toContainText("I'll send you the survey tonight."); // no audio is kept, so what was said stands in
+  await expect(who.getByTestId("clip")).toHaveCount(0);
+  await shot(page, "25-is-this");
+  await who.getByRole("button", { name: "No" }).click();
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await expect.poll(() => db.voices).toContainEqual({ do: "no", voices: [heard(1, "", "").id], name: "Dan" });
+
+  // A voice and the conversation's player never sound together.
+  await page.getByTestId("tab-transcript").click();
+  await expect(who).toBeVisible();
+  await page.getByTestId("player-toggle").click();
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
+  await who.getByTestId("clip").click();
+  await expect(who.getByTestId("clip")).toHaveAttribute("aria-label", "Stop Speaker B");
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Play");
+  await expect(who.getByTestId("clip")).toHaveAttribute("aria-label", "Play Speaker B", { timeout: 10_000 });
+  await page.getByTestId("tab-zeus").click();
+  await expect(who).toHaveCount(0);
+  await page.getByTestId("tab-transcript").click();
+
+  // A yes that could not be saved is taken back, and said.
+  db.voicesDown = true;
+  await who.getByRole("button", { name: "Yes" }).click();
+  await expect(page.getByTestId("toast")).toContainText("Could not save");
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await expect(page.getByTestId("line").nth(1)).toContainText("Speaker B");
+  db.voicesDown = false;
+  await who.getByRole("button", { name: "Yes" }).click();
+  await expect(who).toHaveCount(0);
+  await expect(page.getByTestId("line").nth(1)).toContainText("Sam");
+  // Only this conversation's voice: the other one it was heard in has not been looked at.
+  await expect.poll(() => db.voices.at(-1)).toEqual({ do: "name", name: "Sam", voices: [heard(2, "", "").id] });
+  // The server was asked once, however many tabs were looked at.
+  expect(db.voices.filter((v) => v.do === "who")).toHaveLength(1);
+
+  // Naming someone in the sheet settles the question about them.
+  Object.assign(db.recordings.find((r) => r.id === REC.dock)!, { speaker_names: null });
+  db.asks = [{ name: "Sam", voices: [heard(5, REC.dock, "B")] }];
+  await page.reload();
+  await expect(who).toContainText("Is Speaker B Sam?");
+  await page.getByTestId("tab-transcript").click();
+  await page.getByTestId("name-speakers").click();
+  await page.getByLabel("Name for Speaker B").fill("Pat");
+  db.asks = [{ name: "Dan", voices: [heard(6, REC.dock, "A")] }];
+  await page.getByTestId("speaker-save").click();
+  await expect(who).toContainText("Is Speaker A Dan?");
+
+  // With everyone named there is nothing to ask the server.
+  db.recordings.find((r) => r.id === REC.dock)!.speaker_names = { A: "Dan", B: "Sam" };
+  db.voices = [];
+  await page.reload();
+  await expect(page.getByTestId("note-summary")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(db.voices).toEqual([]);
+});
+
+test("a new conversation asks once its voices have been listened to, a little after it is ready", async ({ page }) => {
+  const db = await mockBackend(page);
+  await signInAt(page, `/notes/${REC.busy}`);
+  await expect(page.getByTestId("note-status")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(db.voices).toEqual([]); // nothing to ask while it is being written
+  db.utterances.push({ recording_id: REC.busy, idx: 0, speaker: "A", start_ms: 0, end_ms: 4000, text: "Morning, it's me again." });
+  Object.assign(db.recordings.find((r) => r.id === REC.busy)!, { status: "ready", title: "Morning call", summary: "A short call.", ready_at: new Date().toISOString() });
+  await expect.poll(() => db.voices.length, { timeout: 15_000 }).toBe(1);
+  await expect(page.getByTestId("who")).toHaveCount(0);
+  db.asks = [{ name: "Sam", voices: [heard(1, REC.busy, "A")] }];
+  await expect(page.getByTestId("who")).toContainText("Is Speaker A Sam?", { timeout: 20_000 });
+  // Found, so it stops looking.
+  const looks = db.voices.length;
+  await page.waitForTimeout(10_000);
+  expect(db.voices).toHaveLength(looks);
 });

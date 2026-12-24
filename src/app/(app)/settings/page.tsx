@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import AppleWatch from "@/components/AppleWatch";
 import { lastMainScreen, useApp } from "@/components/AppShell";
-import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon } from "@/components/icons";
-import Voices from "@/components/Voices";
+import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PeopleIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon } from "@/components/icons";
 import { forgetReminders } from "@/lib/client/reminders";
 import { forgetWatch } from "@/lib/client/watch";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
@@ -110,7 +109,6 @@ export default function SettingsPage() {
         </div>
       </section>
       <AppleWatch />
-      <Voices />
 
       <section className="section">
         <h2>To-Dos</h2>
@@ -137,6 +135,7 @@ export default function SettingsPage() {
       </section>
 
       <section className="group">
+        <Link className="line" href="/people" data-testid="people-link"><PeopleIcon /><span>People</span><span className="value"><ChevronIcon /></span></Link>
         <Link className="line" href="/trash" data-testid="trash-link"><TrashIcon /><span>Trash</span><span className="value">{inTrash || ""}<ChevronIcon /></span></Link>
         <Link className="line" href="/about" data-testid="about-link"><InfoIcon /><span>About</span><span className="value"><ChevronIcon /></span></Link>
       </section>
