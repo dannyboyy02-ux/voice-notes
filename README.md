@@ -27,7 +27,9 @@ A personal iPhone home-screen web app. Record a thought or a meeting; a minute o
 - **Lock-screen playback**: while audio plays, the phone's lock screen and headphones get the conversation's title, play, pause, 15-second skips and position (Media Session). Starting a recording stops playback, and the band then shows the recording instead.
 - **Playback**: one player under a conversation's tabs (not on the Zeus tab) with back 15 s, play/pause, ahead 15 s, the time, a speed button (1×, 1.25×, 1.5×, 2×) and a scrubber. Tapping a transcript line plays from that moment; the line being spoken is highlighted and kept in view. The signed links are fetched when the screen opens, so play starts inside the tap, as iPhone requires. A merged conversation plays each original's file for the stretch it uses (`src/lib/playback.ts`). Once the audio has been deleted (30 days) the player says so.
 - **Speaker names**: tap a speaker's name, or Name speakers, and name each label once. Names are stored in `recordings.speaker_names` (`{"A": "Dan"}`) and applied when shown (`src/lib/speakers.ts`): transcript, summary, items, Share, Export, search results and Zeus. The stored summary keeps "Speaker A", so renaming never needs another Claude call. A merge carries names over and matches speakers who have the same name. Every name used, and folder names, are sent to AssemblyAI as key terms (`keyterms_prompt`, resent without it if the service refuses), so names are spelled right next time.
-- **Voice recognition** (optional, `PYANNOTE_API_KEY`): when the owner names a speaker, the server cuts up to 20 seconds of that speaker's cleanest lines with ffmpeg (`src/lib/voices.ts`, `src/lib/server/voices.ts`), sends the clip to pyannoteAI for a voiceprint, keeps the voiceprint in the `voices` table and deletes the clip. Each new recording, once transcribed, is sent to pyannoteAI's identify job with the saved voiceprints; the worker polls it and fills in names for matched speakers, never replacing a name already given. Without the key nothing is sent and Settings > About explains how to switch it on. Forget removes a voiceprint.
+- **Who is speaking**: a conversation asks "Is Speaker B Sam?" when a speaker sounds like someone named in another conversation, or when the conversation says so. Nobody is named without a yes; a no is remembered for that conversation (`declined_names`). The rules are in `src/lib/who.ts`.
+  - By voice (`heard_names`): `/api/voices/listen` cuts up to 30 seconds of each unnamed speaker's cleanest lines with ffmpeg, and the same for each named person from the three newest conversations they are in, and compares them with an open voice model that ships with the app (`models/README.md`, `src/lib/server/voice-print.ts`). **No voiceprint is saved**: they exist in the function's memory while it compares, and nothing about how anyone sounds is written to the database, a file or the log. It runs after a transcript is saved, after the owner names someone, and when the app opens, for conversations not yet compared with everyone named (`voices_checked`). It works only from audio still kept (30 days). No outside voice service, key or fee is involved.
+  - By what is said (`said_names`): the same Claude call that writes the summary also lists names the conversation gives to speakers: they say it, someone speaks to them by name, or someone introduces them. A name is kept only if it is really in the transcript and points to one speaker.
 - **Swiping a to-do**: right completes it, left deletes it (a soft delete), each with Undo, on To-Dos and in a conversation. A short swipe shows the button, a long one does it at once. Settings > To-Dos sets each direction to Done, Tomorrow, Set Date, Delete or Off; the choice is kept on the phone.
 - **Editing**: tap a conversation's title to rename it; tap a to-do or reminder for its wording and time (giving a time makes it a reminder), or Remove (a soft delete).
 - **Transcripts ready sooner**: AssemblyAI calls `/api/stt-hook` when a transcript is done, so the worker starts at once instead of waiting for the next poll. The hook's header is an HMAC of the AssemblyAI key, checked in constant time; anything else gets 403.
@@ -72,7 +74,6 @@ A personal iPhone home-screen web app. Record a thought or a meeting; a minute o
    | `ANTHROPIC_API_KEY` | Claude API key | Production |
    | `OWNER_USER_ID` | Your Supabase user UID (not a secret) | Production |
    | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | A pair made in your browser at `/keys` | Production |
-   | `PYANNOTE_API_KEY` | pyannoteAI key; switches on voice recognition. Leave it unset to keep it off | Production, optional |
    | `SELFTEST_SECRET` | Any long random string; protects `/api/selftest`. Leave it unset to switch the self-test off | Production, optional |
 
    Secrets live only in these variables. The scheduler's own secret is generated inside the database by the setup script, and the app tells the database its own address on each sign-in and self-test.
@@ -83,7 +84,7 @@ A personal iPhone home-screen web app. Record a thought or a meeting; a minute o
 ```bash
 npm run lint
 npm run typecheck
-npm test        # 233 unit tests, then 62 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
+npm test        # 247 unit tests, then 65 Playwright tests in the browser and straight to the server (one walks every screen with realistic data)
 npm run build
 ```
 
@@ -109,7 +110,7 @@ Not yet verified:
 - Pause and resume on an iPhone: Safari's recorder is asked to pause and resume, which is tested only in a desktop browser.
 - Recordings with several speakers or longer than 10 minutes: the Opus path, the low-confidence rerun, the Review list, the 50 MB part roll-over.
 - The 30-day audio deletion, Retry after three failures, and Rewrite Summary end to end.
-- Voice recognition against the live pyannoteAI service: the request and reply shapes were taken from its public documentation and tested against a stand-in; no real voiceprint has been made yet. Cutting clips with ffmpeg is tested for real on mp3, m4a and webm audio.
+- Recognizing voices in the owner's own recordings. On public recordings of real meetings (AMI, 37 people to know, learned from one meeting and tried on later ones through another microphone) the app's own rules named 90 of 90 correctly and none wrongly; a person it had never heard was taken for someone known in 1 of 90, which is why it asks. The matching limit was chosen on those same recordings, so expect somewhat less on others.
 - The AssemblyAI webhook and key terms against the live service (tested with the service stubbed; without the webhook the worker still polls as before).
 - Playback, the offline start and Dynamic Type text sizes on a real iPhone (tested in a desktop browser).
 - Deleting transcripts at AssemblyAI against the live service (tested with the service stubbed; the self-test's own clean-up has always used the same delete call).
