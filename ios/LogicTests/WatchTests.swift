@@ -160,6 +160,39 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(store.all().first?.elapsed ?? 0, 110, accuracy: 0.1)
     }
 
+    func testTheButtonOnTheWatchFaceAlwaysEndsUpRecording() async {
+        var r = recorder()
+        await r.record()
+        XCTAssertEqual(r.phase, .recording)
+        await run(r, 10)
+        await r.record() // pressed again: the same recording goes on
+        await run(r, 10)
+        XCTAssertEqual(r.elapsed, 20, accuracy: 0.6)
+        r.pause()
+        clock.now += 3600
+        await r.record()
+        XCTAssertEqual(r.phase, .recording)
+        await run(r, 10)
+        XCTAssertEqual(store.all().count, 1)
+        r.pause()
+
+        // Forgotten until the next day, also with the app closed meanwhile: kept, and not mixed with today's.
+        clock.now += 86_400
+        r = recorder()
+        await r.record()
+        XCTAssertEqual(r.phase, .recording)
+        XCTAssertEqual(r.elapsed, 0, accuracy: 0.6)
+        XCTAssertEqual(store.all().count, 2)
+        XCTAssertEqual(store.all().first?.elapsed ?? 0, 30, accuracy: 0.6)
+        XCTAssertNotNil(store.all().first?.finishedAt)
+        await run(r, 10)
+        await r.stop()
+
+        free = 0
+        await r.record()
+        XCTAssertEqual(r.problem, .noSpace)
+    }
+
     func testAttention() {
         let old = WaitingRecording(id: "a", startedAt: .now, length: 60, finishedAt: .now - 90_000, onPhone: true)
         XCTAssertEqual(Attention.about([], needsOpening: true), .none)
