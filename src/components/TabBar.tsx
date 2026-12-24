@@ -92,6 +92,9 @@ function RecorderNotes() {
   );
 }
 
+/** Tapping the tab you are already on goes back to the top, as in iPhone's own apps. */
+const toTop = () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+
 /**
  * The foot of every screen. From the bottom up: the bar, with two places on each side of the microphone; the
  * recording, while there is one; the screen's own control; and any short message.
@@ -102,7 +105,7 @@ export default function TabBar({ overdue, toast, slotRef }: { overdue: number; t
   const place = (t: (typeof TABS)[number]) => {
     const on = pathname.startsWith(t.href) || (t.href === "/notes" && (pathname === "/" || pathname.startsWith("/merge")));
     return (
-      <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+      <Link key={t.href} href={t.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => { if (pathname === t.href) toTop(); }}>
         <span className="glyph">
           {t.glyph}
           {t.href === "/todos" && overdue > 0 && <span className="badge" aria-label={`${overdue} overdue, `} data-testid="overdue-badge">{overdue}</span>}

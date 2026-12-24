@@ -4,6 +4,7 @@ import UIKit
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         VoiceRecorder.shared.wake()
+        Reminders.shared.wake()
         WatchLink.shared.wake()
         return true
     }

@@ -5,13 +5,15 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useApp } from "@/components/AppShell";
 import ItemEditor from "@/components/ItemEditor";
+import LoadProblem from "@/components/LoadProblem";
 import { applyNames, readNames } from "@/lib/speakers";
 import { PlusIcon, SearchIcon } from "@/components/icons";
 import ScreenTop from "@/components/ScreenTop";
 import SectionHead from "@/components/SectionHead";
 import SearchScreen from "@/components/SearchScreen";
 import SwipeItem from "@/components/SwipeItem";
-import { enablePush, type PushState } from "@/lib/client/push";
+import type { PushState } from "@/lib/client/push";
+import { hasNativeReminders } from "@/lib/client/reminders";
 import { APPLE_MAX_ITEMS, appleRemindersLink } from "@/lib/apple";
 import { byDoneAt, doneToday, startOfToday } from "@/lib/done";
 import { dayName, localIso, when } from "@/lib/format";
@@ -49,7 +51,7 @@ function Row({ item, onToggle, onEdit, onChange }: { item: Item; onToggle: (i: I
 }
 
 export default function TodosPage() {
-  const { db, trash, names, refreshOverdue, notify, push, setPush } = useApp();
+  const { db, trash, names, refreshOverdue, notify, push, switchPush } = useApp();
   const [editing, setEditing] = useState<Item | null>(null);
   const [items, setItems] = useState<Item[] | null>(null);
   const [apple, setApple] = useState(false);
@@ -62,18 +64,21 @@ export default function TodosPage() {
   const [writing, setWriting] = useState(false);
   const newField = useRef<HTMLInputElement>(null);
   const [searching, setSearching] = useState(false);
+  const [problem, setProblem] = useState(false);
 
   const source = `recording:recordings(title, started_at${trash ? ", deleted_at" : ""}${names ? ", speaker_names" : ""})`;
   const load = useCallback(async () => {
     // Open items and today's completed ones are read separately, so completed items piling up can never
     // push an open one off the list.
-    const [{ data: open }, today, { data: settings }] = await Promise.all([
+    const [{ data: open, error }, today, { data: settings }] = await Promise.all([
       db.from("items").select(`${ITEM_COLUMNS}, ${source}`)
         .eq("is_test", false).in("state", ["suggested", "active"]).order("created_at", { ascending: false }).limit(500),
       db.from("items").select(`${ITEM_COLUMNS}, done_at, ${source}`)
         .eq("is_test", false).eq("state", "done").gte("done_at", startOfToday().toISOString()).order("done_at", { ascending: false }),
       db.from("settings").select("apple_reminders").maybeSingle(),
     ]);
+    setProblem(Boolean(error));
+    if (error) return;
     let done = today.data as unknown as Item[] | null;
     setWithDoneAt(!today.error);
     if (today.error) {
@@ -124,7 +129,8 @@ export default function TodosPage() {
   const toggle = (i: Item) => patch([i.id], { state: i.state === "done" ? "active" : "done" });
 
   const header = <ScreenTop title="To-Dos"><button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button></ScreenTop>;
-  if (!items) return header;
+  const unread = problem && <LoadProblem what="your to-dos" onRetry={load} />;
+  if (!items) return <>{header}{unread}</>;
   const nowMs = Date.now();
   const active = items.filter((i) => i.state === "active");
   const dated = active.filter((i) => i.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
@@ -168,9 +174,10 @@ export default function TodosPage() {
         <div className="group">{list.map(row)}</div>
       </section>
     );
+  const canTurnOn = push === "off" || (push === "denied" && hasNativeReminders());
   const PUSH_NOTE: Partial<Record<PushState, string>> = {
     off: "Notifications are off",
-    denied: "Notifications are off in iPhone Settings",
+    denied: canTurnOn ? "Notifications are off" : "Notifications are off in iPhone Settings",
     "needs-install": "No notifications in this browser",
     "not-configured": "Notifications are not set up",
   };
@@ -178,11 +185,12 @@ export default function TodosPage() {
   return (
     <>
       {header}
+      {unread}
       {/* Said here, beside the reminders it is about, and only when one is coming that would not be heard. */}
       {PUSH_NOTE[push] && upcoming.length > 0 && (
         <div className="banner" data-testid="push-banner">
           <span>{PUSH_NOTE[push]}</span>
-          {push === "off" && <button className="btn small" onClick={async () => setPush(await enablePush())}>Turn On</button>}
+          {canTurnOn && <button className="btn small" onClick={() => void switchPush(true)}>Turn On</button>}
         </div>
       )}
       {sent.length > 0 && (
@@ -245,9 +253,9 @@ export default function TodosPage() {
           {earlier.more && <button className="text-btn" onClick={() => void showEarlier()}>Show More</button>}
         </section>
       )}
-      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onSaved={(c) => {
-        setItems((list) => list?.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") ?? null);
-        setEarlier((e) => e && { ...e, list: e.list.map((x) => (x.id === c.id ? { ...x, ...c } : x)).filter((x) => x.state !== "dismissed") });
+      {editing && <ItemEditor item={editing} onClose={() => setEditing(null)} onChange={(values) => change(editing, values)} onSaved={(c) => {
+        setItems((list) => list?.map((x) => (x.id === c.id ? { ...x, ...c } : x)) ?? null);
+        setEarlier((e) => e && { ...e, list: e.list.map((x) => (x.id === c.id ? { ...x, ...c } : x)) });
       }} />}
       {searching && <SearchScreen onClose={() => setSearching(false)} />}
     </>

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import AppleWatch from "@/components/AppleWatch";
-import { useApp } from "@/components/AppShell";
-import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon, WaveIcon } from "@/components/icons";
-import { disablePush, enablePush, type PushState } from "@/lib/client/push";
+import { lastMainScreen, useApp } from "@/components/AppShell";
+import { BellIcon, BoltIcon, ChevronIcon, ClockIcon, InfoIcon, MicIcon, MoonIcon, PickIcon, SwipeLeftIcon, SwipeRightIcon, TodoIcon, TrashIcon } from "@/components/icons";
+import { forgetReminders } from "@/lib/client/reminders";
 import { forgetWatch } from "@/lib/client/watch";
 import { applyTheme, readTheme, type Theme } from "@/lib/client/theme";
 import { duration } from "@/lib/format";
@@ -16,8 +17,6 @@ import { QUIET_CHOICES, readQuietMinutes, saveQuietMinutes } from "@/lib/recorde
 type Usage = { seconds: number; count: number };
 const MODES: [ModelMode, string][] = [["auto", "Automatic"], ["best", "Best"], ["cheapest", "Cheapest"]];
 const THEMES: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["auto", "Automatic"]];
-/** Where this app has the switch to offer. Anywhere else notifications are off for a reason About explains. */
-const CAN_SWITCH: PushState[] = ["on", "off"];
 const noSubscribe = () => () => {};
 const quietName = (m: number) => (m === 0 ? "Never" : m < 1 ? `${Math.round(m * 60)} sec` : `${m} min`);
 
@@ -35,7 +34,8 @@ function Choice({ icon, name, value, options, onPick, testid }: { icon: React.Re
 }
 
 export default function SettingsPage() {
-  const { db, userId, email, trash, voiceRecognition, push, setPush, notify } = useApp();
+  const router = useRouter();
+  const { db, userId, email, trash, push, switchPush, notify } = useApp();
   const savedTheme = useSyncExternalStore(noSubscribe, readTheme, () => "dark" as Theme);
   const savedQuiet = useSyncExternalStore(noSubscribe, readQuietMinutes, () => 10);
   const savedRight = useSyncExternalStore(noSubscribe, () => readSwipe("right"), () => SWIPE_DEFAULTS.right);
@@ -81,19 +81,12 @@ export default function SettingsPage() {
     setApple(before.apple);
     notify("Could not save. Check the connection.");
   };
-  const switchPush = async (on: boolean) => {
-    setSwitching(true);
-    const next = await (on ? enablePush() : disablePush());
-    setSwitching(false);
-    if (next) setPush(next);
-    else notify("Could not change notifications. Check the connection.");
-  };
   const pickSwipe = (side: SwipeSide) => (v: string) => { saveSwipe(side, v as SwipeAction); setSwipes((s) => ({ ...s, [side]: v as SwipeAction })); };
   const quietNow = quiet ?? savedQuiet;
 
   return (
     <>
-      <div className="top"><h1>Settings</h1><Link className="btn" href="/notes" data-testid="done">Done</Link></div>
+      <div className="top"><h1>Settings</h1><button className="btn" onClick={() => router.push(lastMainScreen())} data-testid="done">Done</button></div>
 
       <section className="section">
         <h2>Profile</h2>
@@ -113,8 +106,6 @@ export default function SettingsPage() {
             // A value set some other way (the browser tests use seconds) still shows.
             options={[...new Set([...QUIET_CHOICES, quietNow])].sort((a, b) => a - b).map((m) => [String(m), quietName(m)])}
             onPick={(v) => { saveQuietMinutes(Number(v)); setQuiet(Number(v)); }} />
-          {/* On or off is decided where the server is set up, so this says which and leads to how. */}
-          <Link className="line" href="/about#voices"><WaveIcon /><span>Recognize voices</span><span className="value" data-testid="voices-state">{voiceRecognition ? "On" : "Off"}<ChevronIcon /></span></Link>
         </div>
       </section>
       <AppleWatch />
@@ -135,14 +126,10 @@ export default function SettingsPage() {
         <h2>App</h2>
         <div className="group">
           <Choice icon={<MoonIcon />} name="Appearance" value={theme ?? savedTheme} options={THEMES} testid="theme" onPick={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} />
-          {push === "checking" || CAN_SWITCH.includes(push) ? (
-            <label className="line">
-              <BellIcon /><span>Notifications</span>
-              {push !== "checking" && <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={switching} onChange={(e) => void switchPush(e.target.checked)} data-testid="push-toggle" />}
-            </label>
-          ) : (
-            <Link className="line" href="/about#notifications"><BellIcon /><span>Notifications</span><span className="value" data-testid="push-state">Off<ChevronIcon /></span></Link>
-          )}
+          <label className="line">
+            <BellIcon /><span>Notifications</span>
+            <input type="checkbox" role="switch" className="switch" checked={push === "on"} disabled={push === "checking" || switching} onChange={async (e) => { setSwitching(true); await switchPush(e.target.checked); setSwitching(false); }} data-testid="push-toggle" />
+          </label>
           <Choice icon={<BoltIcon size={22} weight={1.8} />} name="AI model" value={mode} options={MODES} testid="model-mode" onPick={(v) => void save({ model_mode: v as ModelMode })} />
         </div>
       </section>
@@ -151,7 +138,7 @@ export default function SettingsPage() {
         <Link className="line" href="/trash" data-testid="trash-link"><TrashIcon /><span>Trash</span><span className="value">{inTrash || ""}<ChevronIcon /></span></Link>
         <Link className="line" href="/about" data-testid="about-link"><InfoIcon /><span>About</span><span className="value"><ChevronIcon /></span></Link>
       </section>
-      <button className="btn secondary" onClick={async () => { await forgetWatch(); await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
+      <button className="btn secondary" onClick={async () => { if (!confirm("Sign out of Voice Notes?")) return; await forgetReminders(); await forgetWatch(); await db.auth.signOut(); window.location.reload(); }}>Sign Out</button>
     </>
   );
 }

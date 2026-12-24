@@ -9,6 +9,7 @@ import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow } from "@/
 import { ImportIcon, MoreIcon, SearchIcon } from "@/components/icons";
 import ImportButton from "@/components/ImportButton";
 import { useRecorder } from "@/components/RecorderProvider";
+import LoadProblem from "@/components/LoadProblem";
 import { InnerTop } from "@/components/ScreenTop";
 import SearchScreen from "@/components/SearchScreen";
 import { useEscape } from "@/lib/client/use-escape";
@@ -33,6 +34,7 @@ export default function FolderPage() {
   const [rows, setRows] = useState<ConversationRow[]>([]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const [unread, setUnread] = useState(false);
   const [panel, setPanel] = useState<"menu" | "add" | "search" | null>(null);
   useEscape(useCallback(() => setPanel(null), []));
 
@@ -41,9 +43,11 @@ export default function FolderPage() {
     q = unfiled ? q.is("folder_id", null) : q.eq("folder_id", id);
     if (trash) q = q.is("deleted_at", null);
     const [f, r] = await Promise.all([
-      unfiled ? { data: { id: NONE, name: "Not in a folder", created_at: "" } } : db.from("folders").select("id, name, created_at").eq("id", id).maybeSingle(),
+      unfiled ? { data: { id: NONE, name: "Not in a folder", created_at: "" }, error: null } : db.from("folders").select("id, name, created_at").eq("id", id).maybeSingle(),
       q.order("started_at", { ascending: false }).limit(MOST),
     ]);
+    setUnread(Boolean(f.error || r.error));
+    if (f.error || r.error) return;
     setFolder((f.data as Folder) ?? null);
     setRows((r.data as unknown as ConversationRow[]) ?? []);
   }, [db, trash, id, unfiled]);
@@ -59,7 +63,8 @@ export default function FolderPage() {
   useLive(load, busy ? 3000 : null);
 
   const back = { href: "/folders", name: "folders" };
-  if (folder === undefined) return <InnerTop back={back} />;
+  const failed = unread && <LoadProblem what="this folder" onRetry={load} />;
+  if (folder === undefined) return <><InnerTop back={back} />{failed}</>;
   if (folder === null) return <><InnerTop back={back} /><p className="muted">This folder was not found</p></>;
 
   const rename = async (e: React.FormEvent) => {
@@ -86,6 +91,7 @@ export default function FolderPage() {
           {!unfiled && <ImportButton folderId={folder.id} onMessage={(text) => notify(text)}><ImportIcon /></ImportButton>}
           {!unfiled && <button className="icon-btn" onClick={() => setPanel("menu")} aria-label="Folder options" aria-haspopup="dialog" data-testid="folder-options"><MoreIcon /></button>}
       </InnerTop>
+      {failed}
       {problem && <div className="banner">{problem}</div>}
       {renaming !== null && (
         <form className="row" onSubmit={rename}>

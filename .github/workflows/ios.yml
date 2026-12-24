@@ -9,8 +9,11 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-26, xcode-27] }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Build the self-test
@@ -28,14 +31,26 @@ jobs:
           DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; p=[(bool(re.fullmatch(r'iPhone \d+ Pro', x['name'])), k, x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(max(p)[2])")
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$DEVICE" -b
+          # Just started, it keeps the Mac busy for minutes, and answers taps very late.
+          for i in $(seq 1 24); do [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 40 ] && break; sleep 15; done
+          uptime; ps -Aro %cpu,comm | head -12
       - name: Lock it while it records, and use the buttons there
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           set -o pipefail
           mkdir -p /tmp/pictures
           xcrun simctl install "$DEVICE" /tmp/sim/Build/Products/Debug-iphonesimulator/VoiceNotes.app
           xcrun simctl privacy "$DEVICE" grant microphone com.dannyboyy02-ux.voicenotes
-          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim -only-testing:LockScreenTest/LockScreenTest/testRecordingFromTheLockScreen 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
+      - name: Switch notifications on, and open a reminder
+        if: success() || failure()
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          # Restarted first: on a busy Mac the simulated iPhone's own notification service can be stuck by now, for every app.
+          xcrun simctl shutdown "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+          xcodebuild test-without-building -project ios/VoiceNotes.xcodeproj -scheme VoiceNotes -destination "id=$DEVICE" -derivedDataPath /tmp/sim -only-testing:LockScreenTest/LockScreenTest/testReminder 2>&1 | grep -E "error:|Test Case|TEST" | while read -r l; do echo "::notice title=lock screen::$l"; done
       - name: Did it record the whole time?
         if: always()
         timeout-minutes: 3
@@ -52,20 +67,28 @@ jobs:
           cat steps.log
           echo "::notice title=buttons::$(grep shown steps.log | paste -sd '|' -)"
           sysctl -n hw.ncpu; uptime
-          # What iPhone did between the tap and the app hearing of it.
-          at=$(grep -m1 "press Pause" steps.log | cut -c1-8)
-          if [ -n "$at" ]; then
+          # What iPhone did between a tap and the app hearing of it: for every tap that took longer than 30 s.
+          python3 -I - <<'EOF' > /tmp/slow.txt
+          import re
+          pressed = None
+          for line in open("/tmp/pictures/steps.log"):
+              if m := re.match(r"(\S+) press (\w+)", line): pressed = m.groups()
+              elif (m := re.match(r"\S+ \w+ (?:not )?shown after ([\d.]+) s", line)) and pressed and float(m[1]) > 30: print(*pressed, int(float(m[1])) + 25)
+          EOF
+          while read -r at name long; do
             day=$(date -u +%F)
-            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+16S -f %T "$at" +%T)" \
-              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd"}' > /tmp/system.log || true
-            wc -l /tmp/system.log
-            grep -iE "PauseRecording|LNAction|appintents|linkd|perform|ActionExecut" /tmp/system.log | cut -c1-330 | head -160
-          fi
+            log="/tmp/pictures/slow $name ${at//:/-}.log" # no colons: the upload refuses them
+            TZ=UTC xcrun simctl spawn "$DEVICE" log show --style compact --info --start "$day $at" --end "$day $(date -u -j -v+"$long"S -f %T "$at" +%T)" \
+              --predicate 'process IN {"SpringBoard","VoiceNotes","Band","linkd","chronod","liveactivitiesd","runningboardd","siriactionsd","BackgroundShortcutRunner"} AND subsystem != "com.apple.dt.xctest"' > "$log" < /dev/null || true
+            echo "SLOW $name $at"; wc -l "$log"
+            grep -E "Received action|Starting to run action|Finished running|Failed to execute|voicenotes. Completed indexing|timed out|[Tt]imeout" "$log" | cut -c1-420 | head -60
+            grep -E "${name}Recording|$name.*[Tt]ouch|BackgroundShortcutRunner|voicenotes.*(assertion|suspend|resum)" "$log" | cut -c1-330 | head -160
+          done < /tmp/slow.txt
           for t in *.txt; do echo "SCREEN ${t%.txt}"; grep -E "Button|StaticText|Alert" "$t" | cut -c1-200 | head -80; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures
+          name: pictures-${{ matrix.mac }}
           path: /tmp/pictures
           if-no-files-found: ignore
           retention-days: 7

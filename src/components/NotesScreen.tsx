@@ -10,6 +10,7 @@ import ConversationList, { CONVERSATION_COLUMNS, type ConversationRow, type Extr
 import { ImportIcon, SearchIcon } from "./icons";
 import ImportButton from "./ImportButton";
 import { useRecorder } from "./RecorderProvider";
+import LoadProblem from "./LoadProblem";
 import ScreenTop from "./ScreenTop";
 import SearchScreen from "./SearchScreen";
 import SwipeToDelete from "./SwipeToDelete";
@@ -100,12 +101,7 @@ export default function NotesScreen() {
         <button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search" data-testid="search-button"><SearchIcon /></button>
         <ImportButton onMessage={(text) => notify(text)}><ImportIcon /></ImportButton>
       </ScreenTop>
-      {problem && (
-        <div className="banner" role="status" data-testid="load-problem">
-          <span>Could not load your notes</span>
-          <button className="btn small secondary" onClick={() => void load()}>Try Again</button>
-        </div>
-      )}
+      {problem && <LoadProblem what="your notes" onRetry={load} />}
       <ConversationList rows={rows} extra={extra} partial={(recordings?.length ?? 0) >= shown} onChanged={load} />
       {recordings && !problem && rows.length + extra.length === 0 && <p className="muted">No notes yet</p>}
       {(recordings?.length ?? 0) >= shown && (
