@@ -19,10 +19,6 @@ enum SelfTest {
     }
 
     static func prepare(_ config: WKWebViewConfiguration) {
-        if ProcessInfo.processInfo.arguments.contains("connect-watch") { // for ConnectTest
-            let ask = "webkit.messageHandlers.recorder.postMessage({ ask: 'watchConnect', email: 'nobody@example.com' })"
-            return config.userContentController.addUserScript(WKUserScript(source: ask, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
         config.userContentController.add(Listener(), name: "selftest")
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         Task { await run() }

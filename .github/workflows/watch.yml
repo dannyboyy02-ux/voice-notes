@@ -25,19 +25,6 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project $PROJECT -scheme LogicTests -destination "id=$DEVICE" -derivedDataPath /tmp/logic 2>&1 | grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" | sort -u
-      - name: Signing in, on the iPhone
-        if: always()
-        timeout-minutes: 25
-        run: |
-          set -o pipefail
-          xcrun simctl bootstatus "$DEVICE" -b
-          xcodebuild test -project $PROJECT -scheme VoiceNotes -only-testing:LockScreenTest/ConnectTest -destination "id=$DEVICE" -derivedDataPath /tmp/phone 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SELFTEST' 2>&1 | grep -E "error:|warning:|Test Case|Executed|BUILD|TEST" | sort -u
-      - name: What it looked like
-        if: always()
-        run: bash ios/pictures.sh /tmp/pictures 900
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: iphone-pictures, path: /tmp/pictures, if-no-files-found: ignore, retention-days: 7 }
   watch:
     runs-on: macos-26
     timeout-minutes: 60

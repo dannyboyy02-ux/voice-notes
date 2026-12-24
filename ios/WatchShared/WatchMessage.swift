@@ -47,7 +47,7 @@ enum PhoneMessage: Codable, Equatable {
 
 /// How the iPhone app stands. Only the newest counts, so it travels as the application context.
 struct PhoneState: Codable, Equatable {
-    var needsSignIn: Bool
+    var needsOpening: Bool
 }
 
 /// Messages travel as dictionaries, which is what WatchConnectivity takes.

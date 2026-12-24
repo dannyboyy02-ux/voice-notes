@@ -25,14 +25,23 @@ actor Outbox {
     /// most of a long meeting is across by the time it ends. Safe to call at any time.
     func flush() {
         guard channel.isOpen else { return }
+        for id in discarded { channel.send(.discarded(id)) }
+        if !discarded.isEmpty { try? FileManager.default.removeItem(at: discardedFile) }
         for r in store.all() { try? flush(r) }
     }
 
-    /// Asks after every finished recording that is still here with nothing more on its way.
-    func ask() {
+    /// Asks after every finished recording that is still here with nothing more on its way. One that was sent again a
+    /// few times in vain gets another try only when the owner opens this app.
+    func ask(byOwner: Bool = false) {
         guard channel.isOpen else { return }
         let busy = underwayIds()
-        let ids = store.all().filter { $0.finishedAt != nil && !busy.contains($0.id) && store.sending($0.id).announced }.map(\.id)
+        let ids = store.all().map(\.id).filter { id in
+            var s = store.sending(id)
+            guard s.announced, !busy.contains(id) else { return false }
+            guard s.rounds >= Self.rounds else { return true }
+            s.rounds = Self.rounds - 1
+            return byOwner && (try? store.save(s, for: id)) != nil
+        }
         if !ids.isEmpty { channel.send(.waiting(ids)) }
     }
 
@@ -42,7 +51,6 @@ actor Outbox {
         guard case .chunk(let id, _) = message, !underwayIds().contains(id) else { return }
         let s = store.sending(id)
         // After a few rounds of sending again something is wrong that more sending will not cure, such as a full iPhone.
-        // Then it is tried once each time this app is opened.
         if s.announced, s.rounds < Self.rounds { channel.send(.waiting([id])) }
     }
 
@@ -53,7 +61,7 @@ actor Outbox {
         case .received(let id):
             var s = store.sending(id)
             guard s.pieces != nil, !s.onPhone else { return }
-            s.onPhone = true
+            (s.onPhone, s.rounds) = (true, 0)
             try? store.save(s, for: id)
         case .resend(let id, let stretches):
             guard let r = store.recording(id), r.finishedAt != nil else { return }
@@ -63,9 +71,13 @@ actor Outbox {
 
     /// The owner deletes a recording on the watch.
     func discard(_ id: String) {
+        // Written down, because the way to the iPhone may not be open yet.
+        try? JSONEncoder().encode(discarded + [id]).write(to: discardedFile, options: .atomic)
         store.remove(id)
-        channel.send(.discarded(id))
+        flush()
     }
+    private var discardedFile: URL { store.root.appending(path: "discarded.json") }
+    private var discarded: [String] { (try? Data(contentsOf: discardedFile)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? [] }
 
     /// Copies left behind when the app was closed in the middle of sending.
     func tidy() {
@@ -108,19 +120,20 @@ actor Outbox {
 
     private func resend(_ r: WatchRecording, _ stretches: [Stretch]) {
         var s = store.sending(r.id)
-        guard channel.isOpen, let pieces = s.pieces else { return }
-        s.onPhone = false
-        if !stretches.isEmpty { s.rounds += 1 }
-        try? store.save(s, for: r.id)
-        let underway = channel.underway
+        guard channel.isOpen, let pieces = s.pieces, s.rounds < Self.rounds else { return }
+        let real = Set(Stretch.all(in: pieces)), underway = channel.underway
+        let again = stretches.filter { real.contains($0) && !underway.contains(.chunk(id: r.id, $0)) }
+        guard stretches.isEmpty || !again.isEmpty else { return }
+        (s.onPhone, s.rounds) = (false, s.rounds + 1)
+        // Without this count there would be no end to it.
+        guard (try? store.save(s, for: r.id)) != nil else { return }
         guard !stretches.isEmpty else {
             announce(r, pieces)
             // Asked again once the iPhone knows the recording, it names what it lacks.
             if !underwayIds().contains(r.id) { channel.send(.waiting([r.id])) }
             return
         }
-        let real = Set(Stretch.all(in: pieces))
-        for stretch in stretches where real.contains(stretch) && !underway.contains(.chunk(id: r.id, stretch)) { try? send(r.id, stretch) }
+        for stretch in again { try? send(r.id, stretch) }
     }
 
     private func send(_ id: String, _ stretch: Stretch) throws {

@@ -22,7 +22,7 @@ final class WatchModel {
     let recorder: WatchRecorder
     let link: PhoneLink
     private(set) var waiting: [WaitingRecording] = []
-    var attention: Attention { .about(waiting, needsSignIn: link.needsSignIn) }
+    var attention: Attention { .about(waiting, needsOpening: link.needsOpening) }
     @ObservationIgnored private let store: WatchStore
 
     static func start() -> WatchModel {
@@ -53,7 +53,7 @@ final class WatchModel {
 
     func opened() {
         look()
-        Task { await link.askAfterEverything() }
+        Task { await link.askAfterEverything(byOwner: true) }
     }
 
     func delete(_ recording: WaitingRecording) {

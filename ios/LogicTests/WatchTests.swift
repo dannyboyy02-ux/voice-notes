@@ -162,9 +162,9 @@ final class WatchTests: XCTestCase {
 
     func testAttention() {
         let old = WaitingRecording(id: "a", startedAt: .now, length: 60, finishedAt: .now - 90_000, onPhone: true)
-        XCTAssertEqual(Attention.about([], needsSignIn: true), .none)
-        XCTAssertEqual(Attention.about([old], needsSignIn: true), .signIn)
-        XCTAssertEqual(Attention.about([old], needsSignIn: false), .late)
+        XCTAssertEqual(Attention.about([], needsOpening: true), .none)
+        XCTAssertEqual(Attention.about([old], needsOpening: true), .openPhone)
+        XCTAssertEqual(Attention.about([old], needsOpening: false), .late)
         XCTAssertEqual(old.words, "1 min, waiting for the web")
     }
 
@@ -237,7 +237,11 @@ final class WatchTests: XCTestCase {
             if channel.messages.count > before { asked += 1; await outbox.hear(.resend(id: id, [one])) }
         }
         XCTAssertLessThan(asked, 6)
-        await outbox.ask() // opening the app tries again
+        let messages = channel.messages.count
+        await outbox.ask()
+        await outbox.hear(.resend(id: id, []))
+        XCTAssertEqual(channel.messages.count, messages) // nor does an iPhone that cannot keep anything set off an endless exchange
+        await outbox.ask(byOwner: true)
         XCTAssertEqual(channel.messages.last, .waiting([id]))
     }
 
@@ -246,8 +250,13 @@ final class WatchTests: XCTestCase {
         let outbox = Outbox(store: store, channel: channel)
         let r = WatchRecording(pieces: 1, finishedAt: .now)
         try store.save(r)
+        channel.isOpen = false
         await outbox.discard(r.id)
         XCTAssertFalse(store.exists(r.id))
+        XCTAssertTrue(channel.messages.isEmpty)
+        channel.isOpen = true
+        await outbox.flush()
+        await outbox.flush()
         XCTAssertEqual(channel.messages, [.discarded(r.id)])
     }
 

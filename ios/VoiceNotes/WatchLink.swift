@@ -9,15 +9,17 @@ final class WatchLink {
 
     let account: Account
     private let inbox: WatchInbox
-    private let wires = Wires()
+    private let wires: Wires
     private let uploads: BackgroundUploads
     private var shown: PhoneState?
 
     private init() {
         let web = PlainWeb(), home = WebViewController.home
         account = Account(vault: Keychain(), web: web, home: home)
-        uploads = BackgroundUploads(events: wires.queue)
-        inbox = WatchInbox(store: InboxStore(), server: Server(account: account, web: web, home: home), carrier: uploads,
+        let store = InboxStore()
+        wires = Wires(store: store)
+        uploads = BackgroundUploads(events: wires.queue, page: home.appending(path: "api/config"))
+        inbox = WatchInbox(store: store, server: Server(account: account, web: web, home: home), carrier: uploads,
                            join: { try await AudioFile.join($0, in: $1) }, tell: { WCSession.default.transferUserInfo(Wire.pack($0)) })
     }
 
@@ -31,34 +33,42 @@ final class WatchLink {
             for await event in events { await handle(event) }
         }
         uploads.wake()
-        look()
+        Task {
+            // Uploads that ended while the app was closed are heard of first, so that none is started again.
+            try? await Task.sleep(for: .seconds(1))
+            look()
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in
-                await WatchLink.shared.uploads.hurry()
-                WatchLink.shared.look()
-            }
+            Task { @MainActor in await WatchLink.shared.hurry() }
         }
     }
 
     /// Goes on with whatever is unfinished.
     func look() { wires.queue.yield(.inbox(.look)) }
 
+    /// The owner is here: nothing waits for a better moment.
+    func hurry() async {
+        await uploads.hurry()
+        look()
+    }
+
     /// iPhone started the app because uploads ended, and wants to be told when that has been dealt with.
     func uploadsEnded(_ done: @escaping @Sendable () -> Void) { uploads.whenTold(done) }
 
     struct Status: Encodable {
-        var connected: Bool, needsSignIn: Bool
-        var email: String?
+        var installed: Bool, connected: Bool
         var waiting: [WatchInbox.Waiting]
     }
 
     func status() async -> Status {
         let signIn = try? await account.current()
-        return Status(connected: signIn.map { !$0.refused } ?? false, needsSignIn: signIn?.refused ?? false, email: signIn?.email, waiting: await inbox.waiting())
+        let session = WCSession.default
+        return Status(installed: session.activationState == .activated && session.isPaired && session.isWatchAppInstalled,
+                      connected: signIn.map { !$0.refused } ?? false, waiting: await inbox.waiting())
     }
 
-    func connect(email: String, password: String) async throws {
-        try await account.connect(email: email, password: password)
+    func connect(code: String) async throws {
+        try await account.connect(code: code)
         await showState()
         look()
     }
@@ -81,11 +91,11 @@ final class WatchLink {
         if extra != .invalid { app.endBackgroundTask(extra) }
     }
 
-    /// The watch says when a sign-in is needed.
+    /// The watch is told whether this iPhone can send, so that it can say when the app here has to be opened once.
     private func showState() async {
         // The sign-in cannot be read before the iPhone has been unlocked once. That says nothing about it.
         guard WCSession.default.activationState == .activated, let signIn = try? await account.current() as SignIn?? else { return }
-        let state = PhoneState(needsSignIn: signIn?.refused ?? true)
+        let state = PhoneState(needsOpening: signIn?.refused ?? true)
         guard state != shown else { return }
         if (try? WCSession.default.updateApplicationContext(Wire.pack(state))) != nil { shown = state }
     }
@@ -97,7 +107,10 @@ private final class Wires: NSObject, WCSessionDelegate, @unchecked Sendable {
     let events: AsyncStream<Event>
     let queue: AsyncStream<Event>.Continuation
 
-    override init() {
+    private let store: InboxStore
+
+    init(store: InboxStore) {
+        self.store = store
         (events, queue) = AsyncStream.makeStream()
         super.init()
     }
@@ -113,24 +126,29 @@ private final class Wires: NSObject, WCSessionDelegate, @unchecked Sendable {
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
 
     func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
-        if let message: WatchMessage = Wire.unpack(info) { queue.yield(.inbox(.message(message))) }
+        if let message: WatchMessage = Wire.unpack(info) { keep(message, nil) }
     }
 
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard case .chunk(let id, let stretch) = Wire.unpack(file.metadata, as: WatchMessage.self) else { return }
         // Apple deletes the file as soon as this returns.
-        let kept = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        guard (try? FileManager.default.moveItem(at: file.fileURL, to: kept)) != nil else { return }
-        queue.yield(.inbox(.chunk(kept, id: id, stretch)))
+        if let message: WatchMessage = Wire.unpack(file.metadata) { keep(message, file.fileURL) }
+    }
+
+    /// What cannot be kept, on a full iPhone, is asked for again later.
+    private func keep(_ message: WatchMessage, _ file: URL?) {
+        if (try? store.keep(message, file)) != nil { queue.yield(.inbox(.arrived)) }
     }
 }
 
 /// Uploads that iPhone carries out by itself, with the app closed and the phone locked.
-private final class BackgroundUploads: NSObject, Carrier, URLSessionDataDelegate, @unchecked Sendable {
+private final class BackgroundUploads: NSObject, Carrier, URLSessionDownloadDelegate, @unchecked Sendable {
     static let name = "com.dannyboyy02-ux.voicenotes.watch-uploads"
     private let queue: AsyncStream<Wires.Event>.Continuation
     private let lock = NSLock()
     private var done: (@Sendable () -> Void)?
+    private var ended = false
+    private let page: URL
+    private static let reminder = "look"
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: Self.name)
@@ -140,13 +158,36 @@ private final class BackgroundUploads: NSObject, Carrier, URLSessionDataDelegate
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 
-    init(events: AsyncStream<Wires.Event>.Continuation) { queue = events }
+    init(events: AsyncStream<Wires.Event>.Continuation, page: URL) { (queue, self.page) = (events, page) }
 
     /// Takes up the uploads of an earlier run, whose endings are told to the delegate.
     func wake() { _ = session }
-    func whenTold(_ done: @escaping @Sendable () -> Void) { lock.withLock { self.done = done } }
+    func whenTold(_ done: @escaping @Sendable () -> Void) {
+        lock.withLock { self.done = done }
+        tell()
+    }
+    /// iPhone's wish to be told and the last of the events come in either order.
+    private func tell() {
+        guard let done = lock.withLock({ () -> (@Sendable () -> Void)? in
+            guard ended, let d = self.done else { return nil }
+            (self.done, ended) = (nil, false)
+            return d
+        }) else { return }
+        queue.yield(.done { DispatchQueue.main.async { done() } })
+    }
 
-    func running() async -> Set<String> { Set(await session.allTasks.compactMap(\.taskDescription)) }
+    func running() async -> Set<String> { Set(await session.allTasks.filter { $0.state == .running || $0.state == .suspended }.compactMap(\.taskDescription)) }
+
+    /// A small request that iPhone makes at that time. Its ending starts the app.
+    func wake(at: Date) async {
+        guard await !running().contains(Self.reminder) else { return }
+        let task = session.downloadTask(with: page)
+        task.taskDescription = Self.reminder
+        task.earliestBeginDate = at
+        task.countOfBytesClientExpectsToReceive = 1000
+        task.resume()
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 
     func start(_ request: URLRequest, _ file: URL, name: String, notBefore: Date?) {
         let task = session.uploadTask(with: request, fromFile: file)
@@ -167,13 +208,13 @@ private final class BackgroundUploads: NSObject, Carrier, URLSessionDataDelegate
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // Cancelled by this app, or by the owner closing it: it is started again where that is still wanted.
-        guard let name = task.taskDescription, (error as? URLError)?.code != .cancelled else { return }
+        guard let name = task.taskDescription, name != Self.reminder, (error as? URLError)?.code != .cancelled else { return _ = queue.yield(.inbox(.look)) }
         queue.yield(.inbox(.uploaded(name: name, status: error == nil ? (task.response as? HTTPURLResponse)?.statusCode : nil)))
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        guard let done = lock.withLock({ let d = self.done; self.done = nil; return d }) else { return }
-        queue.yield(.done { DispatchQueue.main.async { done() } })
+        lock.withLock { ended = true }
+        tell()
     }
 }
 

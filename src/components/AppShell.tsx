@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { checkPush, type PushState } from "@/lib/client/push";
 import { api, getConfig, getSupabase } from "@/lib/client/supabase";
-import { forgetWatch } from "@/lib/client/watch";
+import { forgetWatch, watch } from "@/lib/client/watch";
 import RecorderProvider from "./RecorderProvider";
 import Splash from "./Splash";
 import TabBar, { DockSlot } from "./TabBar";
@@ -141,6 +141,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             ? `The database setup script has not been run yet (${sync.data.databaseError ?? "unknown error"}).`
             : null;
       setGate({ kind: "ready", userId: data.session.user.id, email: data.session.user.email ?? "", ...features, voiceRecognition: Boolean(sync?.data.voiceRecognition), warning });
+      // Recordings from the Apple Watch are sent by the iPhone app itself, which is set up for that here.
+      if (sync?.status === 200) void watch(true);
       setPush(await checkPush());
     })();
     return () => { live = false; };
@@ -168,11 +170,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "visible") {
         refreshOverdue();
         checkPush().then(setPush);
+        if (userId) void watch();
       }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refreshOverdue, pathname, setPush]);
+  }, [refreshOverdue, pathname, setPush, userId]);
 
   if (gate.kind === "loading" || !splashDone) return <Splash />;
   if (gate.kind === "setup") {

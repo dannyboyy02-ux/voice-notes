@@ -9,6 +9,8 @@ protocol Carrier: Sendable {
     func running() async -> Set<String>
     func start(_ request: URLRequest, _ file: URL, name: String, notBefore: Date?)
     func stop(_ recording: String) async
+    /// Has the app look again at about this time, also when it is closed by then.
+    func wake(at: Date) async
 }
 
 /// Takes watch recordings in, sees them onto the server, and only then tells the watch that it may delete them.
@@ -17,6 +19,8 @@ actor WatchInbox {
     enum Event: Sendable {
         case chunk(URL, id: String, Stretch)
         case message(WatchMessage)
+        /// Something from the watch was put on disk (InboxStore.keep).
+        case arrived
         /// An upload ended: with the server's answer, or without one.
         case uploaded(name: String, status: Int?)
         /// The app started, came to the front or was signed in: go on with whatever is unfinished.
@@ -63,7 +67,26 @@ actor WatchInbox {
             store.remove(id)
         case .message(.chunk): break // always comes with a file
         case .uploaded(let name, let status): await uploaded(name, status)
-        case .look: for r in store.all() { await advance(r.id) }
+        case .arrived: await takeArrivals()
+        case .look:
+            await takeArrivals()
+            for r in store.all() {
+                // The watch sends these again unless they are on their way.
+                if r.pieces != nil, !r.missing.isEmpty { await answer(r.id) } else { await advance(r.id) }
+            }
+        }
+    }
+
+    /// Each is dropped only after it was dealt with. Doing one twice changes nothing.
+    private func takeArrivals() async {
+        for place in store.arrived() {
+            let sound = place.deletingPathExtension().appendingPathExtension("sound")
+            switch (try? Data(contentsOf: place)).flatMap({ try? JSONDecoder().decode(WatchMessage.self, from: $0) }) {
+            case .chunk(let id, let stretch): await handle(.chunk(sound, id: id, stretch))
+            case .some(let message): await handle(.message(message))
+            case nil: break
+            }
+            try? FileManager.default.removeItem(at: place)
         }
     }
 
@@ -130,12 +153,19 @@ actor WatchInbox {
             // Written down first: if the app is closed at any point after this, the watch still gets its answer.
             try store.settle(id, now: now())
             tell(.confirmed(id))
+            await carrier.stop(id)
             store.remove(id)
             await server.kick()
-        } catch {
-            try? change(id) { $0.problem = error is URLError ? "No connection" : error.localizedDescription }
-        }
+        } catch { await failed(id, error) }
     }
+
+    /// Says what is wrong, and has another go later where time may cure it.
+    private func failed(_ id: String, _ error: Error) async {
+        try? change(id) { $0.problem = error is URLError ? "No connection" : error.localizedDescription }
+        let passes = if case .server(let status) = error as? Account.Problem { status == 429 || status >= 500 } else { error is URLError }
+        if passes { await carrier.wake(at: now().addingTimeInterval(Self.pause)) }
+    }
+    private static let pause: TimeInterval = 600
 
     /// Checks that every piece is what the watch recorded, and joins them. False when something has to come again.
     private func joined(_ r: Incoming, _ pieces: [Piece]) async throws -> Bool {
@@ -160,15 +190,16 @@ actor WatchInbox {
     }
 
     private func send(_ id: String, _ n: Int, _ running: Set<String>) async throws {
-        guard let r = store.load(id), let parts = r.parts, !parts[n].saved, !running.contains(name(r, parts[n])) else { return }
+        guard let r = store.load(id), let parts = r.parts, !parts[n].saved else { return }
         let part = parts[n]
         if part.uploaded {
             let before = parts[..<n].reduce(0) { $0 + $1.durationMs }
             try await server.add(part, number: n + 1, startedAt: (r.startedAt ?? now()).addingTimeInterval(Double(before) / 1000), timeZone: r.timeZone ?? "UTC")
             guard try await server.has(part) else { throw Account.Problem.server(200) }
-        } else if try await isNew(part) {
-            carrier.start(try await server.upload(part), store.folder(id).appending(path: part.file), name: name(r, part), notBefore: nil)
+        } else if running.contains(name(r, part)) {
             return
+        } else if try await isNew(part) {
+            return try await upload(r, n)
         }
         try change(id) { $0.parts?[n].saved = true }
     }
@@ -179,23 +210,29 @@ actor WatchInbox {
         do { return try await !server.has(part) } catch is URLError { return true }
     }
 
+    private func upload(_ r: Incoming, _ n: Int, notBefore: Date? = nil) async throws {
+        guard let part = r.parts?[n] else { return }
+        let (request, until) = try await server.upload(part)
+        try change(r.id) { $0.parts?[n].signedUntil = until }
+        carrier.start(request, store.folder(r.id).appending(path: part.file), name: name(r, part), notBefore: notBefore)
+    }
+
     private func uploaded(_ name: String, _ status: Int?) async {
         let ids = name.split(separator: "/").map(String.init)
-        guard ids.count == 2, isOurs(ids[0]), let r = store.load(ids[0]), let n = r.parts?.firstIndex(where: { $0.id == ids[1] }), let part = r.parts?[n], !part.uploaded, !part.saved else { return }
+        guard ids.count == 2, isOurs(ids[0]), let r = store.load(ids[0]), let n = r.parts?.firstIndex(where: { $0.id == ids[1] }), let part = r.parts?[n], !part.saved else { return }
+        if part.uploaded { return await advance(r.id) }
         if let status, (200..<300).contains(status) {
             try? change(r.id) { $0.parts?[n].uploaded = true }
             return await advance(r.id)
         }
         do {
-            // Storage answers a sign-in that ran out while the upload waited its turn with any of these.
-            if let status, [400, 401, 403].contains(status), let old = try await server.account.current(), old.expiresAt > now() { throw Account.Problem.server(status) }
+            // Storage answers a sign-in that ran out while the upload waited its turn with 400.
+            let expired = [400, 401, 403].contains(status) && (part.signedUntil ?? .distantPast) <= now()
+            if let status, (400..<500).contains(status), status != 429, status != 408, !expired { throw Account.Problem.server(status) }
             // A little later, so that a server in trouble is not asked over and over.
-            let expired = status.map { [400, 401, 403].contains($0) } ?? false
-            carrier.start(try await server.upload(part), store.folder(r.id).appending(path: part.file), name: name, notBefore: expired ? nil : now().addingTimeInterval(600))
+            try await upload(r, n, notBefore: expired ? nil : now().addingTimeInterval(Self.pause))
             try change(r.id) { $0.problem = expired ? nil : status.map { Account.Problem.server($0).localizedDescription } ?? "No connection" }
-        } catch {
-            try? change(r.id) { $0.problem = error is URLError ? "No connection" : error.localizedDescription }
-        }
+        } catch { await failed(r.id, error) }
     }
 }
 

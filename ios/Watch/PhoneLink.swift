@@ -4,8 +4,8 @@ import WatchConnectivity
 /// Apple's channel to the iPhone. What is handed over goes across by itself, also while this app is closed.
 @MainActor @Observable
 final class PhoneLink {
-    /// The iPhone app has no sign-in, so nothing can get to the web.
-    var needsSignIn = false
+    /// The iPhone app has to be opened once before it can send anything to the web.
+    var needsOpening = false
     @ObservationIgnored var changed: () -> Void = {}
 
     @ObservationIgnored private let outbox: Outbox
@@ -14,7 +14,7 @@ final class PhoneLink {
     init(store: WatchStore) {
         channel = Channel()
         outbox = Outbox(store: store, channel: channel)
-        needsSignIn = Self.signInMissing()
+        needsOpening = Self.needsPhone()
         // One at a time and in order.
         let events = channel.events
         Task { [weak self] in
@@ -25,9 +25,9 @@ final class PhoneLink {
 
     func flush() async { await outbox.flush() }
 
-    func askAfterEverything() async {
+    func askAfterEverything(byOwner: Bool = false) async {
         await outbox.flush()
-        await outbox.ask()
+        await outbox.ask(byOwner: byOwner)
     }
 
     func discard(_ id: String) async { await outbox.discard(id) }
@@ -48,13 +48,13 @@ final class PhoneLink {
         case .transferred(let file, let message): await outbox.transferred(file, message)
         case .stateChanged: break
         }
-        needsSignIn = Self.signInMissing()
+        needsOpening = Self.needsPhone()
         channel.dealtWith()
         changed()
     }
 
-    private static func signInMissing() -> Bool {
-        Wire.unpack(WCSession.default.receivedApplicationContext, as: PhoneState.self)?.needsSignIn ?? false
+    private static func needsPhone() -> Bool {
+        Wire.unpack(WCSession.default.receivedApplicationContext, as: PhoneState.self)?.needsOpening ?? false
     }
 }
 

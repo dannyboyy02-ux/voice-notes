@@ -11,6 +11,8 @@ struct Incoming: Codable, Equatable {
         var bytes: Int
         var durationMs: Int
         var uploaded = false
+        /// When the sign-in that its latest upload carries runs out.
+        var signedUntil: Date?
         /// Its row was seen on the server.
         var saved = false
     }
@@ -73,6 +75,22 @@ struct InboxStore: Sendable {
         defer { try? out.close() }
         try out.seek(toOffset: UInt64(stretch.offset))
         try out.write(contentsOf: data)
+    }
+
+    // MARK: Just arrived
+
+    /// The watch counts something as delivered as soon as this app has been handed it, so it is put on disk right then.
+    /// What is left here when the app is closed is dealt with the next time.
+    private var arrivals: URL { root.appending(path: "Arrived") }
+    func keep(_ message: WatchMessage, _ file: URL? = nil) throws {
+        try FileManager.default.createDirectory(at: arrivals, withIntermediateDirectories: true)
+        let place = arrivals.appending(path: String(format: "%017.6f-", Date().timeIntervalSince1970) + UUID().uuidString)
+        if let file { try FileManager.default.moveItem(at: file, to: place.appendingPathExtension("sound")) }
+        try JSONEncoder().encode(message).write(to: place.appendingPathExtension("json"), options: .atomic)
+    }
+    /// In the order in which they came.
+    func arrived() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: arrivals.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted().map { arrivals.appending(path: $0) }
     }
 
     func remove(_ id: String) { try? FileManager.default.removeItem(at: folder(id)) }

@@ -26,11 +26,11 @@ struct WaitingRecording: Identifiable, Equatable {
 
 /// What the first screen has to say about recordings that are still here.
 enum Attention: Equatable {
-    case none, signIn, late
+    case none, openPhone, late
 
-    static func about(_ waiting: [WaitingRecording], needsSignIn: Bool, now: Date = Date()) -> Attention {
+    static func about(_ waiting: [WaitingRecording], needsOpening: Bool, now: Date = Date()) -> Attention {
         if waiting.isEmpty { return .none }
-        if needsSignIn { return .signIn }
+        if needsOpening { return .openPhone }
         return waiting.contains { now.timeIntervalSince($0.finishedAt) > 86_400 } ? .late : .none
     }
 }

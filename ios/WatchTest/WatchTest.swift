@@ -79,10 +79,10 @@ final class WatchTest: XCTestCase {
     }
 
     func testNeedsAttention() {
-        open("empty", "two", "signin")
-        sees("Open Voice Notes on your iPhone to sign in")
+        open("empty", "two", "openphone")
+        sees("Open Voice Notes on your iPhone")
         sees("2 recordings are safe on this watch")
-        picture("7 sign in")
+        picture("7 open iPhone")
         tap("Record") // whatever is wrong, recording is always possible
         sees("Pause")
         open("empty", "late")

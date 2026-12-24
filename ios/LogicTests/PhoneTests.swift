@@ -21,7 +21,7 @@ final class PhoneTests: XCTestCase {
         server = FakeServer(clock: clock)
         account = Account(vault: vault, web: server, home: URL(string: "https://home.test")!, now: { [clock] in clock.now })
         start()
-        try await account.connect(email: "me@example.com", password: "right")
+        try await account.connect(code: "code")
     }
 
     /// As when iPhone starts the app anew: only what is on disk is known.
@@ -174,6 +174,56 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(carrier.started, 2)
     }
 
+    /// iPhone starts the app because an upload ended, and the app looks around before it hears which.
+    func testAnUploadThatEndedJustBeforeALookIsNotLost() async throws {
+        try await arrive()
+        let first = carrier.uploads.removeFirst()
+        let status = try await server.upload(first)
+        start()
+        await inbox.handle(.look)
+        await inbox.handle(.uploaded(name: first.name, status: status))
+        XCTAssertTrue(confirmed)
+        XCTAssertTrue(carrier.uploads.isEmpty) // the one started for nothing is stopped
+        let ids = await server.ids
+        XCTAssertEqual(ids, [id])
+    }
+
+    func testEveryUploadThatOutlivedItsSignInIsStartedAgain() async throws {
+        parts = 2
+        start()
+        try await arrive()
+        clock.now += 7200
+        let both = carrier.uploads
+        carrier.uploads = []
+        for u in both { await inbox.handle(.uploaded(name: u.name, status: try await server.upload(u))) }
+        XCTAssertEqual(carrier.uploads.count, 2)
+        try await carry()
+        XCTAssertTrue(confirmed)
+    }
+
+    func testWhatArrivedJustBeforeTheAppWasClosedIsDealtWithTheNextTime() async throws {
+        for s in Stretch.all(in: try list) {
+            let file = URL.scratch()
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(pieces[s.piece][s.offset..<(s.offset + s.bytes)]).write(to: file)
+            try store.keep(.chunk(id: id, s), file)
+        }
+        try store.keep(.finished(id: id, startedAt: clock.now, timeZone: "UTC", pieces: try list))
+        start()
+        await inbox.handle(.look)
+        XCTAssertTrue(store.arrived().isEmpty)
+        try await carry()
+        XCTAssertTrue(confirmed)
+    }
+
+    func testOpeningTheAppAsksForWhatNeverCame() async throws {
+        let all = Stretch.all(in: try list)
+        try await finish()
+        for s in all.dropLast() { try await chunk(s) }
+        await inbox.handle(.look)
+        XCTAssertEqual(told.all, [.resend(id: id, [all.last!])])
+    }
+
     func testARefusedSignInKeepsEverythingAndSaysSo() async throws {
         try await arrive()
         clock.now += 7200
@@ -181,9 +231,9 @@ final class PhoneTests: XCTestCase {
         try await carry()
         XCTAssertFalse(confirmed)
         let waiting = await inbox.waiting()
-        XCTAssertEqual(waiting.map(\.problem), ["Sign in again."])
+        XCTAssertEqual(waiting.map(\.problem), ["Not connected"])
         await server.set(refuseRefresh: false)
-        try await account.connect(email: "me@example.com", password: "right")
+        try await account.connect(code: "code")
         await inbox.handle(.look)
         try await carry()
         XCTAssertTrue(confirmed)
@@ -208,6 +258,7 @@ final class PhoneTests: XCTestCase {
         await server.set(failRows: 1)
         try await carry()
         XCTAssertFalse(confirmed)
+        XCTAssertEqual(carrier.wakes, [clock.now + 600])
         await inbox.handle(.look)
         XCTAssertTrue(confirmed)
     }
@@ -247,13 +298,12 @@ final class PhoneTests: XCTestCase {
 
     // MARK: Signing in
 
-    func testConnectingSaysWhatIsWrong() async throws {
+    func testACodeThatIsUsedUpChangesNothing() async throws {
+        let before = vault.data
+        do { try await account.connect(code: "old"); XCTFail() } catch { XCTAssertEqual(error as? Account.Problem, .server(403)) }
+        XCTAssertEqual(vault.data, before)
         try await account.forget()
-        do { try await account.connect(email: "me@example.com", password: "wrong"); XCTFail() } catch { XCTAssertEqual(error as? Account.Problem, .wrongPassword) }
-        await server.set(isOwner: false)
-        do { try await account.connect(email: "me@example.com", password: "right"); XCTFail() } catch { XCTAssertEqual(error as? Account.Problem, .notOwner) }
-        XCTAssertNil(vault.data)
-        do { _ = try await account.signIn(); XCTFail() } catch { XCTAssertEqual(error as? Account.Problem, .signIn) }
+        do { _ = try await account.signIn(); XCTFail() } catch { XCTAssertEqual(error as? Account.Problem, .notConnected) }
     }
 
     func testTwoWhoAskAtOnceShareOneRefresh() async throws {

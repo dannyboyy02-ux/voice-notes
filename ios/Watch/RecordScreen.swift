@@ -36,13 +36,13 @@ private struct Ready: View {
     var body: some View {
         if let problem = model.recorder.problem {
             switch problem {
-            case .notAllowed: Message(title: "The microphone is off for Voice Notes", detail: "Settings > Privacy > Microphone") { record("Try Again") }
-            case .noSpace: Message(title: "Not enough space on this watch", detail: "Recordings leave once the web has them") { record("Try Again") }
-            case .noSound: Message(title: "The microphone did not start", detail: "Another app may be using it") { record("Try Again") }
+            case .notAllowed: Message(title: "The microphone is off for Voice Notes", detail: "Settings > Privacy > Microphone") { tryAgain }
+            case .noSpace: Message(title: "Not enough space on this watch", detail: "Recordings leave once the web has them") { tryAgain }
+            case .noSound: Message(title: "The microphone did not start", detail: "Another app may be using it") { tryAgain }
             }
         } else if model.attention != .none {
             let count = model.waiting.count
-            Message(title: model.attention == .signIn ? "Open Voice Notes on your iPhone to sign in" : "Waiting more than a day",
+            Message(title: model.attention == .openPhone ? "Open Voice Notes on your iPhone" : "Waiting more than a day",
                     detail: count == 1 ? "1 recording is safe on this watch" : "\(count) recordings are safe on this watch") {
                 record("Record")
                 WaitingLink(model: model)
@@ -60,6 +60,12 @@ private struct Ready: View {
             }
             .padding(.top, 4)
         }
+    }
+
+    /// With the way to the list, where a recording can be deleted to make space.
+    @ViewBuilder private var tryAgain: some View {
+        record("Try Again")
+        WaitingLink(model: model)
     }
 
     private func record(_ name: String) -> some View {

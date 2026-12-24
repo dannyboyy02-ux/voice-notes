@@ -15,7 +15,7 @@ enum SelfTest {
         }
         // A quiet room is reached in seconds rather than minutes.
         let model = WatchModel(store: store, quietLimit: wanted.contains("quiet") ? 64 : 600)
-        if wanted.contains("signin") { model.link.needsSignIn = true }
+        if wanted.contains("openphone") { model.link.needsOpening = true }
         return model
     }
 

@@ -56,6 +56,8 @@ final class FakeCarrier: Carrier, @unchecked Sendable {
     struct Upload { var request: URLRequest, file: URL, name: String, notBefore: Date? }
     var uploads: [Upload] = []
     var started = 0
+    var wakes: [Date] = []
+    func wake(at: Date) async { wakes.append(at) }
     func running() async -> Set<String> { Set(uploads.map(\.name)) }
     func start(_ request: URLRequest, _ file: URL, name: String, notBefore: Date?) {
         started += 1
@@ -73,14 +75,13 @@ actor FakeServer: Web {
     var tokens = ["refresh-0"]
     var access: [String: Date] = [:]
     var refreshes = 0, kicks = 0
-    var offline = false, refuseRefresh = false, isOwner = true
+    var offline = false, refuseRefresh = false
     var failRows = 0
     init(clock: Clock) { self.clock = clock }
 
-    func set(offline: Bool? = nil, refuseRefresh: Bool? = nil, isOwner: Bool? = nil, failRows: Int? = nil) {
+    func set(offline: Bool? = nil, refuseRefresh: Bool? = nil, failRows: Int? = nil) {
         if let offline { self.offline = offline }
         if let refuseRefresh { self.refuseRefresh = refuseRefresh }
-        if let isOwner { self.isOwner = isOwner }
         if let failRows { self.failRows = failRows }
     }
     var ids: [String] { rows.compactMap { $0["id"] as? String } }
@@ -90,7 +91,7 @@ actor FakeServer: Web {
         let n = tokens.count
         tokens.append("refresh-\(n)")
         access["access-\(n)"] = clock.now + 3600
-        return (Data(#"{"access_token":"access-\#(n)","refresh_token":"refresh-\#(n)","expires_in":3600,"user":{"id":"owner","email":"me@example.com"}}"#.utf8), 200)
+        return (Data(#"{"access_token":"access-\#(n)","refresh_token":"refresh-\#(n)","expires_in":3600,"user":{"id":"owner"}}"#.utf8), 200)
     }
 
     private func signedIn(_ request: URLRequest) -> Bool {
@@ -113,10 +114,9 @@ actor FakeServer: Web {
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: any Sendable] } ?? [:]
         switch url.path {
         case "/api/config": return (Data(#"{"supabaseUrl":"https://db.test","supabaseAnonKey":"public","missing":[]}"#.utf8), 200)
-        case "/api/sync": return (Data(), signedIn(request) ? (isOwner ? 200 : 403) : 401)
         case "/api/kick": kicks += 1; return (Data(), 202)
+        case "/auth/v1/verify": return body["token_hash"] as? String == "code" ? session() : (Data(), 403)
         case "/auth/v1/token":
-            if query.first?.value == "password" { return body["password"] as? String == "right" ? session() : (Data(), 400) }
             refreshes += 1
             guard !refuseRefresh, body["refresh_token"] as? String == tokens.last else { return (Data(), 400) }
             return session()

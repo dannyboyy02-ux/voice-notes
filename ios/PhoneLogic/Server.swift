@@ -11,7 +11,7 @@ struct Server: Sendable {
 
     /// Uploads run without the app, so the sign-in should last until this one's turn comes. Without a connection to
     /// renew it, the one at hand has to do: if it has run out by then, the answer wakes the app, which renews it.
-    func upload(_ part: Incoming.Part) async throws -> URLRequest {
+    func upload(_ part: Incoming.Part) async throws -> (URLRequest, signedUntil: Date) {
         let signIn: SignIn
         do { signIn = try await account.signIn(goodFor: 50 * 60) } catch let error as URLError {
             guard let old = try await account.current() else { throw error }
@@ -21,7 +21,7 @@ struct Server: Sendable {
         request.setValue(signIn.key, forHTTPHeaderField: "apikey")
         request.setValue("true", forHTTPHeaderField: "x-upsert")
         request.setValue(part.mimeType, forHTTPHeaderField: "content-type")
-        return request
+        return (request, signIn.expiresAt)
     }
 
     func has(_ part: Incoming.Part) async throws -> Bool {
